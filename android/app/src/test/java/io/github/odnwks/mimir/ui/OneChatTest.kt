@@ -485,6 +485,25 @@ class OneChatTest {
         assertEquals("The end.", engine.state.value.chat.turns.last().text)
     }
 
+    /**
+     * Seen on the emulator (2026-11-27): while the PC's model loaded (over a minute), the chat said "Your PC is away"
+     * though the PC was there and kept saying it was still answering. The PC answering is not the PC away.
+     */
+    @Test fun aPcThatSaysItIsStillAnsweringIsNotCalledAway() {
+        Engine.PC_SILENT_MS = 2_500
+        pc.answer = { r, l -> l.filed(Filed.Talk("${r.turnId}.a", "pc", "Qwen 3.6 · Your PC"), null) }
+        pc.state = LTalkState.Answering("")
+        engine.send("Tell me a long story")
+        // Past the silence, the PC is asked how its answer stands, and says it is still answering.
+        Thread.sleep(3_400)
+        assertTrue(engine.state.value.writing)
+        assertFalse("not called away while the PC says it answers", engine.state.value.pcWaiting)
+        val id = engine.state.value.chat.turns.last().id
+        pc.state = LTalkState.Done(LChatTurn("$id.a", false, "The end.", ran = "pc", at = 1, seq = 4))
+        settle()
+        assertEquals("The end.", engine.state.value.chat.turns.last().text)
+    }
+
     @Test fun thePrivacyWordsFollowWhereTheChatRuns() {
         assertTrue(privacyLine(pc = true).contains("your PC"))
         assertFalse(privacyLine(pc = true).contains("never leave"))

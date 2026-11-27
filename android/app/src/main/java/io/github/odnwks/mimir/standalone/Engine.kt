@@ -2536,7 +2536,8 @@ class Engine(
                         is io.github.odnwks.mimir.link.LTalkState.Done -> { finish(fromPc(st.turn)); return true }
                         is io.github.odnwks.mimir.link.LTalkState.Answering -> {
                             out.setLength(0); out.append(st.text)
-                            _state.update { it.copy(partial = Thought.split(st.text).second) }
+                            // The PC says it is still answering (its model may be loading): it is there, never "away".
+                            _state.update { it.copy(partial = Thought.split(st.text).second, pcWaiting = false) }
                         }
                         io.github.odnwks.mimir.link.LTalkState.Unknown -> if (m.sent == sends) {
                             if (sends > 1 || !link.canTalk() || !link.talksOnce()) return false
