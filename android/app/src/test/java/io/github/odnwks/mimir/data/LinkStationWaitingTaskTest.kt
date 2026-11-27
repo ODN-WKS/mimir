@@ -127,6 +127,52 @@ class LinkStationWaitingTaskTest {
         st.close()
     }
 
+    private fun sendCalls(link: FakeLink) = link.callsOf("{\"Send\"")
+    private fun sendOf(json: String) = org.json.JSONObject(json).getJSONObject("Send")
+
+    /**
+     * Owner, 2026-11-27 09:14: after the phone sat unused, the PC couldn't be reached for minutes and the task waiting
+     * to start had only "Cancel this task" where the reply box is. The box stays: what is typed waits on this phone
+     * with the task, shows under it, and goes once to the real task as soon as the PC has started it.
+     */
+    @Test fun aReplyToATaskStillWaitingWaitsWithItAndGoesOnceToTheRealTask() {
+        val link = FakeLink(); val st = away(link)
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        assertTrue("taken", st.reply(id, "and the pots too", typed = true))
+        val t = st.state.value.task(id)!!
+        assertEquals(listOf("Water the beds", "and the pots too"), t.messages.map { it.text })
+        assertTrue(t.messages.all { it.waiting })
+        link.ready()
+        assertTrue("started", until { newTaskCalls(link).size == 1 })
+        Thread.sleep(300)
+        assertTrue("never sent before the PC made the task", sendCalls(link).isEmpty())
+        link.reply(newTaskCalls(link).single().first, "\"real-1\"")
+        assertTrue("sent to the real task", until { sendCalls(link).size == 1 })
+        val sent = sendOf(sendCalls(link).single().second)
+        assertEquals("real-1", sent.getString("task"))
+        assertEquals("and the pots too", sent.getString("text"))
+        assertEquals("kept for the real task until the PC has it", "real-1", vault().load().replies.single().second)
+        link.reply(sendCalls(link).single().first, "null")
+        assertTrue(until { vault().load().replies.isEmpty() })
+        Thread.sleep(300)
+        assertEquals("once", 1, sendCalls(link).size)
+        st.close()
+    }
+
+    /** Removing a waiting task takes the replies typed under it too: nothing of it goes later. */
+    @Test fun cancellingAWaitingTaskDropsItsReplies() {
+        val link = FakeLink(); val st = away(link)
+        val id = st.startTask("never mind", "Garden planner", incognito = false)
+        assertTrue(st.reply(id, "really", typed = true))
+        st.cancelWaitingTask(id)
+        assertTrue(vault().load().replies.isEmpty())
+        link.ready()
+        assertTrue(until { link.callsOf("\"Projects\"").isNotEmpty() })
+        Thread.sleep(300)
+        assertTrue(sendCalls(link).isEmpty())
+        st.close()
+    }
+
     @Test fun aWaitingTaskSurvivesARestart() {
         val link = FakeLink(); val st = away(link)
         val id = st.startTask("Plan the beds", "Garden planner", incognito = false, plan = true)

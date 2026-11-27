@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,94 +39,101 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.odnwks.mimir.data.FakeStation
 import io.github.odnwks.mimir.data.Station
 import io.github.odnwks.mimir.data.StationState
+import io.github.odnwks.mimir.data.TaskMessage
 import io.github.odnwks.mimir.nav.Navigator
 import io.github.odnwks.mimir.nav.Screen
 import io.github.odnwks.mimir.nav.Sheet
+import io.github.odnwks.mimir.ui.theme.ChatTextSize
 import io.github.odnwks.mimir.ui.theme.Motion
 import io.github.odnwks.mimir.ui.theme.Palette
 import io.github.odnwks.mimir.ui.theme.Type
 import io.github.odnwks.mimir.ui.theme.motionSpec
 
-/** An Incognito task (board 11): purple, with the internet cut off and history deleted at the end. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The small line under the Whisper bar: where it is answered, and that nothing is kept. */
+fun whisperOnPcLine(model: String): String =
+    (model.trim().takeIf { it.isNotEmpty() }?.let { "$it, on your PC" } ?: "On your PC") + " · nothing is kept"
+
+/**
+ * A Whisper answered on the PC. It looks and works like the chat it was started from (R11, 0.11 item 1: an
+ * everyday question must stay a chat, not become a task): teal, the Whisper bar with End, the card that says
+ * nothing is kept, the whole conversation in chat bubbles, and the chat's own box. On the PC it runs as a
+ * private task that is forgotten when it ends.
+ */
 @Composable
 fun IncognitoTaskScreen(state: StationState, station: Station, nav: Navigator) {
     NoScreenshots()
-    val task = state.incognito ?: return MissingScreen("The Whisper task has ended", nav)
-    val standIn = LocalStandIn.current
-    var draft by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().background(WhisperTint.Ground)) {
-        BackHeader(
-            task.title, nav::back, titleStyle = Type.TaskTitle,
-            subtitleContent = {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.WhisperChip).padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        MimirEye(EyeMode.Whisper, Modifier.size(24.dp))
-                        Text("Whisper mode", style = Type.Small.copy(fontWeight = FontWeight.Bold), color = Palette.WhisperTitle)
-                    }
-                    Text("${task.project} · ${task.model} on your PC", style = Type.Small, color = Palette.TextDim)
-                }
-            },
-            onTitle = { nav.openSheet(Sheet.IncognitoOptions) }, titleLabel = TASK_OPTIONS,
+    val task = state.incognito ?: return MissingScreen("The Whisper has ended", nav)
+    // In memory only: a Whisper's words are never kept, not even in the screen's saved state.
+    var draft by remember { mutableStateOf("") }
+    val shown = task.messages.ifEmpty {
+        listOfNotNull(
+            TaskMessage("${task.id}-ask", false, task.prompt).takeIf { task.prompt.isNotEmpty() },
+            TaskMessage("${task.id}-reply", true, task.reply).takeIf { task.reply.isNotEmpty() },
         )
-        Column(Modifier.padding(horizontal = 12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-            WhisperCard(web = false, paired = true)
+    }
+    val ask = state.needsYou.firstOrNull { it.taskId == task.id && task.id.isNotEmpty() }
+    Column(Modifier.fillMaxSize().background(WhisperTint.Ground).imePadding()) {
+        WhisperTopBar(onEnd = { nav.openSheet(Sheet.EndIncognito) })
+        Text(
+            whisperOnPcLine(task.model), style = Type.Small, color = Palette.TextDim, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+        )
+        val scroll = rememberScrollState()
+        // The newest words stay in sight as they come.
+        LaunchedEffect(shown.size, shown.lastOrNull()?.text?.length, task.working) { scroll.animateScrollTo(scroll.maxValue) }
+        ChatTextSize {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                WhisperCard(web = false, paired = true)
+                shown.forEach { m ->
+                    when {
+                        m.note -> Text(m.text, style = Type.Small, color = Palette.TextDim)
+                        m.fromClaude -> {
+                            val writing = task.working && m == shown.last()
+                            // A Whisper is read by the phone's own voice only; its links never open.
+                            Answer(markdownPlain(m.text), "whisper-${m.id}", openSources = false, buttons = !writing) {
+                                MarkdownText(m.text, style = ChatLook.MessageText, color = Palette.Text, linksOpen = false)
+                            }
+                        }
+                        else -> OwnMessage(io.github.odnwks.mimir.standalone.Skill.shown(m.text), bubble = WhisperTint.Bubble, id = "whisper-${m.id}")
+                    }
+                }
+                if (task.working && ask == null && shown.lastOrNull()?.fromClaude != true) ThinkingBubble()
+                if (ask != null) Panel(background = Palette.WhisperPanel, border = Palette.WhisperReplyLine, spacing = 10.dp) {
+                    Text(task.asking ?: ask.text, style = Type.Label.copy(fontWeight = FontWeight.SemiBold), color = Palette.WhisperTitle)
+                    BigButton("Allow", Look.Whisper, { station.answer(ask.id, io.github.odnwks.mimir.data.Answer.Allow) }, height = 48.dp)
+                    BigButton("Don't allow", Look.WhisperOutline, { station.answer(ask.id, io.github.odnwks.mimir.data.Answer.DontAllow) }, height = 48.dp)
+                }
+            }
         }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            MineBubble(io.github.odnwks.mimir.standalone.Skill.shown(task.prompt), bubble = WhisperTint.Bubble)
-            val ask = state.needsYou.firstOrNull { it.taskId == task.id && task.id.isNotEmpty() }
-            if (ask != null) Panel(background = Palette.WhisperPanel, border = Palette.WhisperReplyLine, spacing = 10.dp) {
-                Text(task.asking ?: ask.text, style = Type.Label.copy(fontWeight = FontWeight.SemiBold), color = Palette.WhisperTitle)
-                BigButton("Allow", Look.Whisper, { station.answer(ask.id, io.github.odnwks.mimir.data.Answer.Allow) }, height = 48.dp)
-                BigButton("Don't allow", Look.WhisperOutline, { station.answer(ask.id, io.github.odnwks.mimir.data.Answer.DontAllow) }, height = 48.dp)
-            }
-            if (task.reply.isNotEmpty()) {
-                TheirBubble(
-                    "${task.model.substringBefore(' ')}, on your PC", "", null,
-                    background = Palette.WhisperReplyCard, border = Palette.WhisperReplyLine,
-                    // A Whisper is read by the phone's own voice only.
-                    readText = markdownPlain(task.reply), readId = "whisper-reply",
-                ) { MarkdownText(task.reply, style = Type.Body, color = Palette.Text, linksOpen = false) }
-            }
-            Panel(background = Palette.WhisperPanel, border = Palette.WhisperReplyLine, spacing = 10.dp) {
-                SectionTitle("When you're done", color = Palette.WhisperTitle, style = Type.Label.copy(fontWeight = FontWeight.Bold))
-                Text(
-                    "Ending the Whisper forgets it: nothing of it is kept on the PC or this phone. Changed files stay changed.",
-                    style = Type.Label.copy(lineHeight = Type.Label.fontSize * 1.45f), color = Palette.WhisperSoft,
-                )
-                BigButton("End and forget…", Look.WhisperOutline, { nav.openSheet(Sheet.EndIncognito) }, height = 48.dp, fontSize = 15, bold = true)
-            }
-        }
-        Spacer(Modifier.fillMaxWidth().size(1.dp).background(Palette.WhisperBar))
-        // The words, and under them one row as in every message box: the skill bubble in the centre, Send on the right.
+        val voice = rememberVoiceInput(null, whisper = true)
+        VoicePanel(voice, heard = { draft = withHeard(draft, it) }, Modifier.padding(top = 4.dp))
+        // The chat's own box, with the skill bubble on its row.
         val skillBox = "whisper-task-${task.id}"
         val skill = skillAt(nav, skillBox)
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
-            MessageBox(draft, { draft = it }, "Reply to this Whisper task", "Reply", Modifier.fillMaxWidth(), background = Palette.WhisperPanel)
-            val putKeyboardAway = rememberPutKeyboardAway()
-            ReplyRow(
-                plus = {}, chip = {},
+        NoKeyboardLearning(true) {
+            MimirComposer(
+                draft, { draft = it },
+                waiting = task.id.isEmpty(), writing = task.working, voice = voice,
+                onSend = {
+                    // A reply that was not taken (the PC is away) keeps its words and its skill.
+                    if (draft.isNotBlank() && task.id.isNotEmpty() && station.reply(task.id, io.github.odnwks.mimir.standalone.Skill.withWords(draft.trim(), skill), typed = true)) {
+                        skillSent(nav, skillBox); draft = ""
+                    }
+                },
                 skill = { SkillChip(skill) { chooseSkill(nav, skillBox) } },
                 skillNeeds = skillChipNeeds(skill),
-                send = {
-                    if (task.id.isNotEmpty()) RoundButton(Glyphs.Send, "Send reply", {
-                        putKeyboardAway()
-                        // A reply that was not taken (the PC is away) keeps its words and its skill.
-                        if (draft.isNotBlank() && station.reply(task.id, io.github.odnwks.mimir.standalone.Skill.withWords(draft.trim(), skill), typed = true)) {
-                            skillSent(nav, skillBox); draft = ""
-                        }
-                    }, filled = draft.isNotBlank(), fill = Palette.WhisperButton, surface = Palette.Card)
-                },
+                onStop = { station.stopTask(task.id) },
+                whisper = true, waitHint = false, focusOk = nav.sheet == null,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
             )
         }
     }

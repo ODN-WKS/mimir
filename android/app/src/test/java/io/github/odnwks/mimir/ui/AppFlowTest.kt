@@ -130,8 +130,9 @@ class AppFlowTest {
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithContentDescription("Message Mímir").performTextInput("Read the tax letter")
         compose.onNodeWithContentDescription("Send").performClick()
-        heading("Read the tax letter").assertIsDisplayed()
-        compose.onNodeWithText("End and forget…").performClick()
+        // A Whisper stays a chat (R11): the message in a bubble under the Whisper bar, ended from the bar's End.
+        compose.onNodeWithText("Read the tax letter").assertIsDisplayed()
+        compose.onNodeWithContentDescription(END_WHISPER_BUTTON).performClick()
         compose.onNodeWithText("End and forget").performClick()
         compose.waitForIdle()
         assertNull(station.state.value.incognito)

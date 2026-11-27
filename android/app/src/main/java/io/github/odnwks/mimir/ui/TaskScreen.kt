@@ -480,7 +480,11 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
             }
             // Going on in a terminal or the Claude app right now: replies go there (one from here
             // would start a second Claude on it), so a note, as on the PC, takes the box's place.
-            if (task.waitingToStart) Panel(background = Palette.Bar, modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
+            // A task still waiting on this phone says so above the reply box; the box stays, so the person can always
+            // type and send (owner, 2026-11-27 09:14: "it forces me to cancel to interact with the job"). What they
+            // send waits with the task and goes to it once the PC has started it.
+            WaitingShownLog(task.id, task.waitingToStart, state.pcAway, task.canCancel, task.failedWhy)
+            if (task.waitingToStart) Panel(background = Palette.Bar, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (task.failedWhy.isNotEmpty()) {
                         Text("This task didn't start: ${task.failedWhy} Your words are kept.", style = Type.Label, color = Palette.AmberNote)
@@ -493,7 +497,8 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                         if (task.canCancel) LinkText("Cancel this task", { station.cancelWaitingTask(task.id); nav.closeScreen() }, bold = true)
                     }
                 }
-            } else androidx.compose.animation.AnimatedContent(
+            }
+            androidx.compose.animation.AnimatedContent(
                 if (listsSessions) liveNow else task.liveElsewhere,
                 transitionSpec = { fadeIn(Motion.spec(Motion.SCREEN_MS, reduce)) togetherWith fadeOut(Motion.spec(Motion.SCREEN_MS, reduce)) },
                 label = "reply box",
@@ -551,6 +556,24 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                 }
             }
         }
+    }
+}
+
+/**
+ * One line in the phone's log each time a task shows "waiting to start" (with why), so a report of a stuck
+ * Cancel can be matched to what the link was doing then (owner, 2026-11-27: nothing was logged).
+ */
+@Composable
+private fun WaitingShownLog(taskId: String, waiting: Boolean, pcAway: Boolean, canCancel: Boolean, failed: String) {
+    LaunchedEffect(taskId, waiting, pcAway, canCancel, failed.isNotEmpty()) {
+        if (waiting) io.github.odnwks.mimir.data.LinkLog.i(
+            "task waiting to start shown: " + when {
+                failed.isNotEmpty() -> "the PC refused it"
+                pcAway -> "PC away"
+                !canCancel -> "on its way to the PC"
+                else -> "PC there, not sent yet"
+            } + "; the reply box stays",
+        )
     }
 }
 

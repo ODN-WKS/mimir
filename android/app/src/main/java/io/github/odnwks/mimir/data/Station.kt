@@ -864,4 +864,8 @@ data class IncognitoTask(
     val id: String = "",
     /** A permission it waits for, in plain words. */
     val asking: String? = null,
+    /** The whole conversation, oldest first (empty: only [prompt] and [reply] are known, as on the stand-in). */
+    val messages: List<TaskMessage> = emptyList(),
+    /** The PC is writing the answer now. */
+    val working: Boolean = false,
 )

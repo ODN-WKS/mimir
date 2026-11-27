@@ -1152,7 +1152,8 @@ class LinkStation(
         val id = "s-${UUID.randomUUID()}"
         io.github.odnwks.mimir.alerts.OutsideTasks.mine(taskId)
         // A Whisper's words are never kept on the phone to wait: sent now, or not at all (PHD-11).
-        if (!Expiry.mayWait(synchronized(lock) { tasks[taskId] })) {
+        // A task still waiting on this phone to start takes replies too: they wait with it (owner, 2026-11-27 09:14).
+        if (!Expiry.mayWait(synchronized(lock) { tasks[taskId] }) && synchronized(lock) { data.newTasks.none { it.id == taskId } }) {
             val sent = synchronized(lock) { connected } && call(Wire.send(taskId, text, id, held.pictures, held.files, mine)) { _, err -> if (err != null) note(err) }
             if (!sent) note("Your PC is away: this Whisper can't wait. Send it again when your PC is back.")
             return sent
@@ -1206,6 +1207,8 @@ class LinkStation(
         val waiting = synchronized(lock) { data.replies.takeIf { connected } } ?: return
         for ((id, task, text) in waiting) {
             if (synchronized(lock) { id in failedReplies }) continue
+            // Its task is still waiting on this phone: it goes once the PC has made the task (flushNewTasks moves it there).
+            if (synchronized(lock) { data.newTasks.any { it.id == task } }) continue
             // Kept until the PC answers; a link that went away leaves it for the next connect.
             // Read before anything goes: pictures that can't be read back never leave the message without them.
             val held = attachments.read(id)
@@ -1476,6 +1479,10 @@ class LinkStation(
                             attachments.drop(w.id)
                             data = data.copy(newTasks = data.newTasks.filterNot { it.id == w.id })
                             started[w.id] = (ok as? String).orEmpty()
+                            // Replies typed while it waited belong to the real task now (saved with it, so a restart keeps them there).
+                            (ok as? String)?.takeIf { it.isNotEmpty() }?.let { real ->
+                                data = data.copy(replies = data.replies.map { r -> if (r.second == w.id) r.copy(second = real) else r })
+                            }
                             // The effort it started with shows on its chip (the PC doesn't send a task's effort back).
                             w.effort?.let { e -> chosenEfforts[w.id] = e; (ok as? String)?.takeIf { it.isNotEmpty() }?.let { chosenEfforts[it] = e } }
                             (ok as? String)?.takeIf { it.isNotEmpty() }?.let { gotItAt[it] = System.currentTimeMillis() }
@@ -1486,6 +1493,7 @@ class LinkStation(
                         saveData()
                     }
                     publish()
+                    if (err == null && synchronized(lock) { data.replies.isNotEmpty() }) Thread({ flushReplies(); publish() }, "mimir-reply").start()
                 }
             }
             if (sent == false) return
@@ -1496,7 +1504,12 @@ class LinkStation(
         val onItsWay = synchronized(lock) {
             if (data.newTasks.none { it.id == taskId }) return
             if (delivery.active(taskId)) true
-            else { data = data.copy(newTasks = data.newTasks.filterNot { it.id == taskId }); attachments.drop(taskId); saveData(); false }
+            else {
+                // What was typed under it goes with it: nothing of it is sent later.
+                val under = data.replies.filter { it.second == taskId }.map { it.first }
+                data = data.copy(newTasks = data.newTasks.filterNot { it.id == taskId }, replies = data.replies.filterNot { it.second == taskId })
+                attachments.drop(taskId); under.forEach { attachments.drop(it); failedReplies.remove(it) }; saveData(); false
+            }
         }
         if (onItsWay) note("It already went to your PC.", problem = false)
         publish()
@@ -1974,6 +1987,10 @@ class LinkStation(
                     playLabel = "Play the reply",
                     id = t.id,
                     asking = t.asks.firstOrNull()?.title,
+                    // Every message, as a chat shows them (only the first and the last were shown before).
+                    messages = es.mapIndexedNotNull { i, e -> taskMessageOf(t.id, i, e, false) } +
+                        listOfNotNull(live[t.id]?.takeIf { it.isNotBlank() }?.let { TaskMessage("${t.id}-live", true, it) }),
+                    working = Mapping.working(t) && connected,
                 )
             },
             chat = (chat.toList() + listOfNotNull(problem?.let { ChatEntry.Note("problem", it, problem = true) })).filterNot { it is ChatEntry.IncognitoRunning } +
@@ -2004,7 +2021,9 @@ class LinkStation(
     /** A new task not yet on the PC: its words, shown as waiting (or starting, once the PC is there). */
     private fun waitingTask(w: WaitingTask): Task = Task(
         id = w.id, title = taskTitle(w.text), project = name(w.project), model = Mapping.modelName(w.model.takeIf { it != "auto" }),
-        age = "", steps = emptyList(), messages = listOf(TaskMessage("${w.id}-0", false, w.text, waiting = true)),
+        age = "", steps = emptyList(),
+        messages = listOf(TaskMessage("${w.id}-0", false, w.text, waiting = true)) +
+            data.replies.filter { it.second == w.id }.map { (id, _, text) -> TaskMessage(id, false, text.ifBlank { attachments.words(id) }, waiting = true, failedWhy = failedReplies[id].orEmpty(), receipt = MessageReceipt.Sent) },
         question = null, permission = null, change = null,
         status = when { w.failed.isNotEmpty() -> "Didn't start"; connected -> "Working"; else -> WAITING_WORDS },
         busy = connected && w.failed.isEmpty(), running = false,
