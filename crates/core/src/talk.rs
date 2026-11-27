@@ -1035,6 +1035,23 @@ impl Talk {
                             }
                         }
                     }
+                    // A check sent the reply back: the corrected one that
+                    // follows is the answer, never both joined (P36).
+                    Some("user")
+                        if v["isSynthetic"] == true
+                            && v["message"]["content"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|b| b["text"].as_str())
+                                .any(|t| crate::events::sent_back(t).is_some()) =>
+                    {
+                        said.clear();
+                        whole.clear();
+                        if let Some(c) = &mut self.lock().current {
+                            c.1.clear();
+                        }
+                    }
                     Some("result") => {
                         sid = v["session_id"].as_str().map(str::to_string);
                         if v["is_error"].as_bool() == Some(true) {
@@ -1605,6 +1622,57 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&d);
         }
+    }
+
+    /// P36: a chat answered online whose first reply a check (a Stop hook)
+    /// sent back keeps only the corrected reply, never both joined.
+    #[test]
+    fn a_reply_sent_back_by_a_check_is_not_part_of_the_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("talk-sent-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let prog = d.join("claude");
+        let delta = |t: &str| {
+            format!(
+                r#"{{"type":"stream_event","event":{{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{t}"}}}}}}"#
+            )
+        };
+        let said = |t: &str| {
+            format!(
+                r#"{{"type":"assistant","message":{{"model":"claude-sonnet-5","content":[{{"type":"text","text":"{t}"}}]}}}}"#
+            )
+        };
+        // As Claude Code 2.1.332 prints a blocked reply (this PC, 2026-11-27).
+        let back = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Stop hook feedback:\nClock guard: fix the times."}]},"isSynthetic":true}"#;
+        let lines = [
+            delta("It is 03:17 now."),
+            said("It is 03:17 now."),
+            back.to_string(),
+            delta("It is 14:00 now."),
+            said("It is 14:00 now."),
+            r#"{"type":"result","is_error":false,"result":"It is 14:00 now.","session_id":"s1"}"#
+                .to_string(),
+        ];
+        let mut script = "#!/bin/sh\ncat >/dev/null\ncat <<'END'\n".to_string();
+        for l in &lines {
+            script.push_str(l);
+            script.push('\n');
+        }
+        script.push_str("END\n");
+        std::fs::write(&prog, script).unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (t, rx) = engine(vec![r#"{"message":{"content":"Hi"},"done":true}"#]);
+        let mut j = job("sb", "What time is it?");
+        j.paid = Some(Paid {
+            model: None,
+            program: prog,
+            dir: d.join("run"),
+        });
+        assert_eq!(t.submit(j), Ok(None));
+        let (_, _, result) = until_done(&rx);
+        assert_eq!(result.unwrap().text, "It is 14:00 now.");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

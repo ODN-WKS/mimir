@@ -10,6 +10,12 @@ pub use mimir_proto::{
     nice_time, not_yet,
 };
 
+/// The step a reply sent back by a check becomes (P36): one line that opens
+/// to the reply and what the check said.
+pub const SENT_BACK_LINE: &str = "A reply a check sent back";
+/// That step's kind, in place of a tool's name.
+pub const SENT_BACK_TOOL: &str = "SentBack";
+
 const MAX_OUTPUT: usize = 16_000;
 const MAX_PATCH_LINES: usize = 600;
 
@@ -693,6 +699,43 @@ impl Task {
         }
     }
 
+    /// A check (a Stop hook) sent Claude's last reply back, with `why`:
+    /// that reply becomes one step that opens to its words and the check's,
+    /// so only the corrected reply that follows reads as the answer (P36).
+    /// Nothing changes when this turn has no reply yet.
+    pub fn sent_back(&mut self, why: &str) {
+        let Some(i) = self
+            .entries
+            .iter()
+            .rposition(|e| matches!(e, Entry::Claude(_) | Entry::You(_)))
+            .filter(|i| matches!(self.entries[*i], Entry::Claude(_)))
+        else {
+            return;
+        };
+        let Entry::Claude(text) =
+            std::mem::replace(&mut self.entries[i], Entry::Note(String::new()))
+        else {
+            return;
+        };
+        self.live.clear();
+        self.entries[i] = Entry::Step(Step {
+            tool_use_id: format!("sent-back-{i}"),
+            tool: SENT_BACK_TOOL.into(),
+            what: SENT_BACK_LINE.into(),
+            place: Place::ThisPc,
+            started_ms: 0,
+            took_ms: None,
+            ok: Some(true),
+            refused: false,
+            stopped: false,
+            detail: StepDetail {
+                input: why.to_string(),
+                output: text,
+                patch: vec![],
+            },
+        });
+    }
+
     pub fn add_note(&mut self, text: &str) {
         self.entries.push(Entry::Note(text.to_string()));
         self.stamp(EntryMeta {
@@ -922,6 +965,7 @@ impl Task {
                 })
             }
             Event::Finished(f) => self.finished(f, now_ms),
+            Event::SentBack(why) => self.sent_back(why),
             // Only a run on the API credits: the plan's sign-in has its
             // own words (`sign_in_words`).
             Event::KeyRefused => {
@@ -1873,6 +1917,51 @@ mod tests {
         let r2 = phone_too_start(&mut t);
         assert!(r2.is_err(), "second start must return error");
         assert!(r2.unwrap_err().contains("already active"));
+    }
+
+    /// P36: a reply a Stop hook sent back is not a second answer; it opens
+    /// from one step line, and the corrected reply is the only reply.
+    #[test]
+    fn a_reply_a_check_sent_back_becomes_one_step() {
+        let mut t = Task::new("t".into(), "T".into(), "/p".into(), 0);
+        t.apply(&Event::Text("It is 03:17 now.".into()), 0);
+        t.apply(&Event::SentBack("Clock guard: fix the times.".into()), 0);
+        t.apply(&Event::Text("It is 14:00 now.".into()), 0);
+        let replies: Vec<_> = t
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Claude(x) => Some(x.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(replies, vec!["It is 14:00 now."]);
+        let step = t
+            .entries
+            .iter()
+            .find_map(|e| match e {
+                Entry::Step(s) if s.what == SENT_BACK_LINE => Some(s.clone()),
+                _ => None,
+            })
+            .expect("the sent-back reply is a step");
+        assert_eq!(step.detail.output, "It is 03:17 now.");
+        assert_eq!(step.detail.input, "Clock guard: fix the times.");
+        assert_eq!(step.ok, Some(true));
+        // The step stands where the first reply stood: before the corrected one.
+        let at = |p: &dyn Fn(&Entry) -> bool| t.entries.iter().position(p).unwrap();
+        assert!(at(&|e| matches!(e, Entry::Step(_))) < at(&|e| matches!(e, Entry::Claude(_))));
+    }
+
+    /// A check that sends back a turn with no reply in it leaves the owner's
+    /// message and earlier replies alone.
+    #[test]
+    fn a_turn_without_a_reply_keeps_everything() {
+        let mut t = Task::new("t".into(), "T".into(), "/p".into(), 0);
+        t.apply(&Event::Text("Done.".into()), 0);
+        t.add_you("And now?");
+        let before = t.entries.clone();
+        t.apply(&Event::SentBack("x".into()), 0);
+        assert_eq!(t.entries, before);
     }
 
     fn running_step(tool: &str, what: &str) -> Entry {

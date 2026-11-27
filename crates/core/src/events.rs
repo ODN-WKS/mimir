@@ -90,6 +90,9 @@ pub enum Event {
     /// Anthropic refused the key Claude Code sent (Claude Code tries again
     /// for minutes before it gives up, so this comes long before the end).
     KeyRefused,
+    /// A check the PC runs when Claude ends its turn (a Stop hook) sent
+    /// Claude's last reply back with these words; a corrected reply follows.
+    SentBack(String),
     /// Anything we do not use. Kept so it can be logged.
     Unknown(String),
 }
@@ -124,6 +127,16 @@ fn content_text(c: &Value) -> String {
             .join("\n"),
         _ => String::new(),
     }
+}
+
+/// How Claude Code starts the words a Stop hook sent a reply back with.
+pub const SENT_BACK: &str = "Stop hook feedback:";
+
+/// The check's words when `text` is a reply sent back by a Stop hook.
+pub fn sent_back(text: &str) -> Option<String> {
+    text.trim_start()
+        .strip_prefix(SENT_BACK)
+        .map(|w| w.trim().to_string())
 }
 
 /// Turns one output line into zero or more events.
@@ -220,6 +233,19 @@ pub fn parse_line(line: &str) -> Vec<Event> {
                 }
             }
             out
+        }
+        // A check sent the reply back: Claude Code says so with a user line
+        // of its own (as 2.1.332 prints it, recorded on this PC).
+        "user"
+            if !from_helper
+                && v.get("isSynthetic").and_then(Value::as_bool) == Some(true)
+                && sent_back(&content_text(
+                    v.pointer("/message/content").unwrap_or(&Value::Null),
+                ))
+                .is_some() =>
+        {
+            let t = content_text(v.pointer("/message/content").unwrap_or(&Value::Null));
+            vec![Event::SentBack(sent_back(&t).unwrap_or_default())]
         }
         // A message from the input, echoed as Claude Code takes it in.
         "user"
@@ -432,6 +458,23 @@ mod tests {
             parse_line(r#"{"type":"system","subtype":"init"}"#)[0],
             Event::Init(_)
         ));
+    }
+
+    #[test]
+    fn a_reply_sent_back_by_a_check_is_told() {
+        // As Claude Code 2.1.332 printed it on this PC when a Stop hook
+        // blocked a reply (2026-11-27).
+        let l = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Stop hook feedback:\nClock guard: the PC clock says 14:00; fix the times."}]},"parent_tool_use_id":null,"session_id":"s","uuid":"u","isSynthetic":true}"#;
+        assert_eq!(
+            parse_line(l),
+            vec![Event::SentBack(
+                "Clock guard: the PC clock says 14:00; fix the times.".into()
+            )]
+        );
+        // The person's own words that start the same way are theirs.
+        let typed =
+            r#"{"type":"user","message":{"role":"user","content":"Stop hook feedback: why?"}}"#;
+        assert!(parse_line(typed).is_empty());
     }
 
     #[test]

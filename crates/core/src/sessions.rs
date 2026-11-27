@@ -54,6 +54,8 @@ enum UserLine {
     Stopped,
     /// A slash command ran (its name, without the slash).
     Command(String),
+    /// A check (a Stop hook) sent the reply before back, with these words.
+    SentBack(String),
     /// Bookkeeping that is never shown.
     Hidden,
 }
@@ -136,6 +138,9 @@ fn classify(e: &Value) -> Option<UserLine> {
         }
         if raw.starts_with("Another Claude session sent a message") {
             return Some(helper_said(raw));
+        }
+        if meta && let Some(why) = crate::events::sent_back(raw) {
+            return Some(UserLine::SentBack(why));
         }
         if meta {
             return Some(UserLine::Hidden);
@@ -1067,6 +1072,10 @@ fn add_line(t: &mut Task, line: &str) {
             });
             return;
         }
+        Some(UserLine::SentBack(why)) => {
+            t.sent_back(&why);
+            return;
+        }
         Some(UserLine::Hidden) => return,
         None => {}
     }
@@ -1753,6 +1762,27 @@ mod tests {
             add_line(&mut t, &l.to_string());
         }
         t.entries.iter().map(|e| format!("{e:?}")).collect()
+    }
+
+    /// P36: reopened from Claude Code's own record, a reply a Stop hook sent
+    /// back is one step, as it was live; the corrected reply is the reply.
+    #[test]
+    fn a_reply_sent_back_reads_the_same_after_reopening() {
+        let said = |t: &str| serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": t}]}});
+        // The shape Claude Code 2.1.332 records (this PC, 2026-11-27).
+        let out = shown(&[
+            user_line("human", false, "What time is it?"),
+            said("It is 03:17 now."),
+            user_line("", true, "Stop hook feedback:\nClock guard: fix the times."),
+            said("It is 14:00 now."),
+        ]);
+        let replies: Vec<_> = out.iter().filter(|e| e.starts_with("Claude(")).collect();
+        assert_eq!(replies, vec!["Claude(\"It is 14:00 now.\")"]);
+        assert!(
+            out.iter()
+                .any(|e| e.contains("A reply a check sent back") && e.contains("It is 03:17 now.")),
+            "{out:?}"
+        );
     }
 
     #[test]
