@@ -182,6 +182,11 @@ class FullScreenTest {
         words("Working").filter { it.boundsInRoot.top < 80 * 3 }.forEach { assertTrue("${it.boundsInRoot}", it.boundsInRoot.right <= hole().left || it.boundsInRoot.top >= hole().bottom) }
     }
 
+    @Test fun withAHoleATasksRowIsAtTheVeryTop() {
+        start(on = true, holes = listOf(hole()), open = Screen.Task(id))
+        assertTrue("${bounds(TASK_OPTIONS)}", bounds(TASK_OPTIONS).top < 6 * 3)
+    }
+
     @Test fun offATaskStillSaysWhatItIsDoing() {
         start(on = false, open = Screen.Task(id))
         assertTrue(words("Thinking").isNotEmpty())

@@ -331,12 +331,9 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
     }
 }
 
-/**
- * Room above a page whose top can't go around a camera cut-out: pages with no top row of their own, and
- * (until its row learns to) a task's.
- */
+/** Room above a page with no top row of its own, so nothing sits under a camera cut-out. */
 private fun Screen.clearOfCamera(strip: TopStrip) =
-    if (this == Screen.PairDone || this is Screen.Task) strip.holeBottom else 0.dp
+    if (this == Screen.PairDone) strip.holeBottom else 0.dp
 
 /** Chat and a task lift only their composer above the keyboard. */
 private val Screen.liftsOwnComposer: Boolean get() = this == Screen.Chat || this is Screen.Task

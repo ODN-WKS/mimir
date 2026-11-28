@@ -221,7 +221,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
             // The top is one small line (owner, 2026-11-27): the state at the very left, the mode, the project,
             // a small Stop while it works, and the three dots. Back is the phone's own; Find is in the menu.
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp + LocalTopStrip.current.start, end = 4.dp + LocalTopStrip.current.end),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 var more by rememberSaveable(task.id) { mutableStateOf(false) }
@@ -813,7 +813,27 @@ private fun ElsewhereNote(modifier: Modifier) {
  */
 @Composable
 private fun TaskFacts(tags: @Composable () -> Unit, project: @Composable () -> Unit, now: @Composable () -> Unit) {
+    // A camera in the middle: what would sit under it goes to its right (or is shortened on its left).
+    val strip = LocalTopStrip.current
+    val hole = strip.hole
     androidx.compose.ui.layout.Layout(listOf(tags, project, now)) { (tagged, projects, doing), limits ->
+        if (hole != null) {
+            // This line starts where the row's own space ends (a phone's row fills the window).
+            val from = (12.dp + strip.start).roundToPx()
+            val before = hole.left - from
+            val after = hole.right - from
+            var x = 0
+            val placed = (tagged.map { it to Int.MAX_VALUE } + projects.map { it to 96.dp.roundToPx() } + doing.map { it to Int.MAX_VALUE }).map { (m, most) ->
+                val wants = minOf(m.maxIntrinsicWidth(limits.maxHeight), most)
+                if (x < after && x + wants > before && (limits.maxWidth - after > before - x)) x = after
+                val room = if (x < after) before - x else limits.maxWidth - x
+                val p = m.measure(androidx.compose.ui.unit.Constraints(maxWidth = minOf(most, room).coerceAtLeast(0)))
+                (p to x).also { if (p.width > 0) x += p.width + 6.dp.roundToPx() }
+            }
+            // As high as the camera, so the details a tap opens start below it.
+            val height = maxOf(placed.maxOfOrNull { it.first.height } ?: 0, hole.bottom)
+            return@Layout layout(limits.maxWidth, height) { placed.forEach { (p, at) -> p.placeRelative(at, (height - p.height) / 2) } }
+        }
         val gap = 6.dp.roundToPx()
         var left = limits.maxWidth
         fun take(m: androidx.compose.ui.layout.Measurable, most: Int = left) =
