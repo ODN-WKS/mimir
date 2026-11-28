@@ -155,7 +155,7 @@ fun Composer(
  * [skill] (the skill bubble) sits on this row, right beside [chip]: [chip] steps down through
  * its shorter forms first; when even the model alone ([chipNeeds] pixels) leaves less than the
  * bubble's shortest words ([skillNeeds]), the bubble shows its icon. Without a chip it is alone in the centre. Only when
- * that would leave the chip under 48 dp does the bubble go above.
+ * that would leave the chip under 48 dp, or narrower than [chipNeeds], does the bubble go above.
  */
 @Composable
 fun ReplyRow(
@@ -174,8 +174,8 @@ fun ReplyRow(
         val gap = if (chipM.isEmpty()) 0 else 6.dp.roundToPx()
         val icon = SKILL_ICON_SIZE.roundToPx()
         // Only where one row cannot hold them (the app at its largest size on a narrow phone, with the mic):
-        // the chip would be too narrow to touch, so the bubble goes above it.
-        val above = chipM.isNotEmpty() && room - gap - icon < 48.dp.roundToPx()
+        // the chip would be too narrow to touch or to hold the model's name, so the bubble goes above it.
+        val above = chipM.isNotEmpty() && room - gap - icon < maxOf(48.dp.roundToPx(), chipNeeds)
         val kept = if (room - gap - skillNeeds >= chipNeeds) skillNeeds else icon
         val model = chipM.firstOrNull()?.measure(loose.copy(maxWidth = if (above) room else (room - gap - kept).coerceAtLeast(0)))
         val bubble = skillM.first().measure(loose.copy(maxWidth = if (above) constraints.maxWidth else (room - gap - (model?.width ?: 0)).coerceAtLeast(0)))

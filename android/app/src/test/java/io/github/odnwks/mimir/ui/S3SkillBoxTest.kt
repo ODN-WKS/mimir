@@ -80,6 +80,15 @@ class S3SkillBoxTest {
                 assertTrue("$what: chip clear of $other", !chip.overlaps(o))
                 assertTrue("$what: bubble clear of $other", !bubble.overlaps(o))
             }
+            // Positions along the row, from the nodes themselves: the model button, then the bubble, then the mic and Send.
+            for (other in listOf("Talk instead", "Send")) {
+                val o = described(other)
+                if (bubble.center.y > o.top && bubble.center.y < o.bottom) assertTrue("$what: bubble ends before $other ($bubble, $o)", bubble.right <= o.left)
+            }
+            for (touched in listOf("Attach", "Send")) {
+                val t = compose.onNode(hasContentDescription(touched, substring = true)).fetchSemanticsNode().touchBoundsInRoot
+                assertTrue("$what: $touched is touched at 48 dp ($t)", t.width >= px(48) - 1 && t.height >= px(48) - 1)
+            }
             // No words are cut: every text in the box that is drawn fits where it is.
             val texts = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
             for (node in texts.fetchSemanticsNodes()) {
@@ -95,6 +104,91 @@ class S3SkillBoxTest {
     @Test fun oneRowAt320() = row(320, 1f)
     @Test fun oneRowAt384() = row(384, 1f)
     @Test fun oneRowAt384LargeText() = row(384, 1.5f)
+
+    /** A long model name with large text: the bubble goes above before the name is cut. */
+    @Test fun aLongModelNameWithLargeTextMovesTheBubbleNotCutsTheName() {
+        val words = "Mistral Nemotron · Thorough"
+        val short = listOf("Mistral Nemotron")
+        val width = mutableStateOf(320)
+        compose.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, 1.5f), LocalReadAloud provides FakeReadAloud()) {
+                MimirTheme(reduceMotion = true) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(width.value.dp)) {
+                        MimirComposer(
+                            "", {}, false, false, rememberVoiceInput(FakeStation()), onSend = {}, onStop = {},
+                            attach = { RoundButton(Glyphs.Plus, "Attach", {}) },
+                            chip = { OptionsChip(words, "Model and effort: $words. Change", shorter = short) {} },
+                            skill = { SkillChip(null) {} },
+                            skillNeeds = skillChipNeeds(null),
+                            chipNeeds = optionsChipNeeds(words, short),
+                        )
+                    }
+                }
+            }
+        }
+        // Every box width where the name fits between + and the mic. Narrower than 320 dp it is wider than that whole space.
+        for (w in 320..384 step 4) {
+            width.value = w
+            compose.waitForIdle()
+            assertNothingCut(compose, compose.onNode(hasContentDescription("Model and effort", substring = true), useUnmergedTree = true).fetchSemanticsNode())
+            val chip = described("Model and effort")
+            val bubble = described("Skill:")
+            assertTrue("$w dp: bubble right of the chip, or wholly above it ($bubble, $chip)", bubble.left >= chip.right || bubble.bottom <= chip.top)
+            for (other in listOf("Attach", "Talk instead", "Send")) {
+                val o = described(other)
+                assertTrue("$w dp: clear of $other", !chip.overlaps(o) && !bubble.overlaps(o))
+            }
+        }
+    }
+
+    /** Holds the answer to a reply or a new task until the test gives it. */
+    private class Slow(private val fake: FakeStation) : Station by fake {
+        var answer: (() -> Unit)? = null
+        override fun replyAsync(taskId: String, text: String, pictures: List<io.github.odnwks.mimir.standalone.TurnPicture>, files: List<io.github.odnwks.mimir.standalone.TurnFile>, typed: Boolean, done: (Boolean) -> Unit) {
+            answer = { done(true) }
+        }
+        override fun startTaskAsync(
+            text: String, project: String, incognito: Boolean, plan: Boolean, model: String?,
+            pictures: List<io.github.odnwks.mimir.standalone.TurnPicture>, files: List<io.github.odnwks.mimir.standalone.TurnFile>, effort: String?,
+            typed: Boolean, done: (String) -> Unit,
+        ) {
+            answer = { done(ExampleData.TASK_ALLOW) }
+        }
+    }
+
+    private fun pickedWhileSending(station: Slow, label: String) {
+        pick(Skill.Teach)
+        send(label, "explain it")
+        compose.onNodeWithContentDescription("Skill: Teach me. Change").performClick(); compose.waitForIdle()
+        compose.onNodeWithText(Skill.Deep.title).performClick(); compose.waitForIdle()
+        compose.runOnIdle { station.answer!!() }
+        compose.waitForIdle()
+        assertEquals(Skill.Deep, nav.skill)
+    }
+
+    @Test fun aSkillPickedWhileAReplyIsBeingSentStays() {
+        val st = Slow(FakeStation())
+        app(st, Screen.Task(ExampleData.TASK_ALLOW))
+        pickedWhileSending(st, "Reply to this task")
+    }
+
+    @Test fun aSkillPickedWhileANewTaskIsStartingStays() {
+        val st = Slow(FakeStation())
+        val project = ExampleData.awake().projects.first().name
+        app(st, Screen.Project(project))
+        // The start opens the new task; the pick belongs to the project's box until another is chosen.
+        pickedWhileSending(st, "New task in $project")
+    }
+
+    @Test fun statusWithASkillPickedGoesToTheTask() {
+        val st = FakeStation()
+        app(st, Screen.Task(ExampleData.TASK_ALLOW))
+        pick(Skill.Teach)
+        send("Reply to this task", "status")
+        assertEquals("status" to Skill.Teach, st.replied.lastOrNull()?.let { Skill.split(it) })
+        compose.onNodeWithContentDescription("Skill: none. Choose").assertExists()
+    }
 
     private fun app(station: Station, screen: Screen?) {
         compose.setContent { CompositionLocalProvider(LocalReadAloud provides FakeReadAloud()) { MimirTheme(reduceMotion = true) { AppRoot(station, nav) } } }

@@ -527,7 +527,8 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                         label = "Reply to this task", voice = voice, micLabel = "Talk (voice typing): speak a reply",
                         onSend = {
                             // "status" is answered by the card, here on the phone: nothing goes to Claude.
-                            if (asksStatus(draft) && attach.pictures.isEmpty() && attach.files.isEmpty() &&
+                            // With a skill picked the words go to the task like any other message.
+                            if (skill == null && asksStatus(draft) && attach.pictures.isEmpty() && attach.files.isEmpty() &&
                                 // After a message whose id stays: a reply still being written, or waiting here, gets a new one.
                                 askStatus("task:${task.id}", task.messages.lastOrNull { !it.waiting && !it.id.endsWith("-live") }?.id.orEmpty(), station)
                             ) {
@@ -539,7 +540,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                                 val words = draft.trim()
                                 station.replyAsync(task.id, io.github.odnwks.mimir.standalone.Skill.withWords(words, skill), attach.pictures.toList(), attach.files.toList(), typed = words.isNotEmpty()) { taken ->
                                     sendingReply = false
-                                    if (taken) { skillSent(nav, skillBox); draft = ""; attach.clear(); answeredQ = task.question?.itemId ?: answeredQ }
+                                    if (taken) { skillSent(nav, skillBox, skill); draft = ""; attach.clear(); answeredQ = task.question?.itemId ?: answeredQ }
                                 }
                             }
                         },

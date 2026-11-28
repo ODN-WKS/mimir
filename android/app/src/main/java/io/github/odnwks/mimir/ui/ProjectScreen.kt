@@ -144,7 +144,7 @@ fun ProjectScreen(name: String, state: StationState, station: Station, nav: Navi
                     ) { id ->
                         starting = false
                         if (id.isEmpty()) problem = station.startProblem().ifEmpty { "The task couldn't start." } + " Your words are kept here."
-                        else { skillSent(nav, skillBox); draft = ""; problem = ""; attach.clear(); nav.newTaskChoice = io.github.odnwks.mimir.nav.TaskChoice(); nav.open(Screen.Task(id)) }
+                        else { skillSent(nav, skillBox, skill); draft = ""; problem = ""; attach.clear(); nav.newTaskChoice = io.github.odnwks.mimir.nav.TaskChoice(); nav.open(Screen.Task(id)) }
                     }
                 }
             },

@@ -52,8 +52,8 @@ fun chooseSkill(nav: io.github.odnwks.mimir.nav.Navigator, box: String) {
     nav.openSheet(io.github.odnwks.mimir.nav.Sheet.ChatSkill)
 }
 
-/** [box]'s message was taken: its pick is used up. */
-fun skillSent(nav: io.github.odnwks.mimir.nav.Navigator, box: String) { if (nav.skillBox == box) nav.skill = null }
+/** [box]'s message was taken: the pick that went with it ([sent]) is used up; one picked since then stays. */
+fun skillSent(nav: io.github.odnwks.mimir.nav.Navigator, box: String, sent: Skill? = nav.skill) { if (nav.skillBox == box && nav.skill == sent) nav.skill = null }
 
 /** The bubble's width when there is only room for its icon. */
 val SKILL_ICON_SIZE = 40.dp
