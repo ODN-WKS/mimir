@@ -124,30 +124,6 @@ pub(crate) fn greeting_block(ui: &mut egui::Ui) {
     });
 }
 
-/// One starter: a title and a dim line under it. True when clicked.
-pub(crate) fn starter_chip(ui: &mut egui::Ui, title: &str, note: &str) -> bool {
-    let mut job = egui::text::LayoutJob::default();
-    job.append(
-        title,
-        0.0,
-        egui::TextFormat::simple(egui::FontId::proportional(13.5), theme::TEXT),
-    );
-    job.append(
-        &format!("\n{note}"),
-        0.0,
-        egui::TextFormat::simple(egui::FontId::proportional(12.0), theme::DIM),
-    );
-    ui.add(
-        egui::Button::new(job)
-            .fill(theme::BOX_FILL)
-            .stroke(egui::Stroke::new(1.0, LINE))
-            .corner_radius(egui::CornerRadius::same(12))
-            .min_size(egui::vec2(0.0, 44.0)),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
-    .clicked()
-}
-
 /// The small dim line of shortcuts under the box.
 pub(crate) fn hint_line(ui: &mut egui::Ui, text: &str) {
     ui.add_space(4.0);
@@ -630,31 +606,8 @@ impl App {
         // The message box at the bottom.
         let mut picked: Vec<Action> = vec![];
         let mut chose_model: Option<(bool, &'static str)> = None;
-        let waiting_task = r
-            .tasks
-            .iter()
-            .find(|l| l.task.question_waiting())
-            .map(|l| (l.task.id.clone(), l.task.home_project().to_string()));
-        let has_projects = !self.settings.projects.is_empty();
         bottom_area(ui, "chat-composer", |ui| {
             in_lane(ui, |ui| {
-                // Starters, while nothing has been said.
-                if empty && (waiting_task.is_some() || has_projects) {
-                    ui.horizontal_wrapped(|ui| {
-                        if let Some((task, project)) = &waiting_task {
-                            let name = crate::places::display_name(&self.settings, project);
-                            if starter_chip(ui, &format!("Answer {name}'s question"), "Needs you") {
-                                actions.push(Action::Select(task.clone()));
-                            }
-                        }
-                        if has_projects
-                            && starter_chip(ui, "Start a task", "In one of your projects")
-                        {
-                            actions.push(Action::NewTask);
-                        }
-                    });
-                    ui.add_space(8.0);
-                }
                 // PCW-02, PCW-03: Whisper stays reachable from the box.
                 if self.new_incognito {
                     ui.horizontal_wrapped(|ui| {

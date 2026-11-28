@@ -2,7 +2,6 @@ package io.github.odnwks.mimir.data
 
 import io.github.odnwks.mimir.link.Wire
 import io.github.odnwks.mimir.link.Ev
-import io.github.odnwks.mimir.ui.startersFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,12 +24,5 @@ class F7FixesTest {
         assertFalse(onlineWithdrawn("paid", "paid", owner = false))
         assertFalse(onlineWithdrawn("paid", null, owner = true))
         assertEquals("Your PC's owner turned off Online for you, so your PC's model answers now.", ONLINE_WITHDRAWN)
-    }
-
-    @Test fun anotherPersonGetsNoWhatsRunningStarter() {
-        val owner = startersFor(false, true, 0, null, null).map { it.title }
-        val other = startersFor(false, false, 0, null, null).map { it.title }
-        assertTrue("What's running?" in owner)
-        assertFalse("What's running?" in other)
     }
 }

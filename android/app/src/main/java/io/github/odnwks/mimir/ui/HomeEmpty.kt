@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -49,16 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.odnwks.mimir.ui.theme.Palette
 import io.github.odnwks.mimir.ui.theme.Type
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.TextStyle as DayStyle
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * The phone's empty chat (redesign R4): the very first time a hello that says plainly it is private;
- * every day after, only the question, a few starters and the box.
+ * every day after, only the question and the box.
  */
 
 /** Who is answering this chat: the words of the first hello follow it, so they stay true. */
@@ -87,53 +78,12 @@ fun firstOpenFine(a: Answerer, online: io.github.odnwks.mimir.online.Service? = 
     Answerer.Claude -> "An online model answers this chat, so your messages go to Anthropic."
 }
 
-/** What tapping a starter does. */
-sealed interface StarterAction {
-    data class Send(val text: String) : StarterAction
-    data object OpenUpdates : StarterAction
-    data class OpenChat(val id: String) : StarterAction
-}
-
-data class Starter(val title: String, val sub: String, val action: StarterAction)
-
-/** "yesterday", "Tue", "Nov 9": when a chat was last used. */
-fun dayWord(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String? {
-    if (at <= 0) return null
-    val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val ago = java.time.temporal.ChronoUnit.DAYS.between(day, today)
-    return when {
-        ago <= 0 -> "earlier today"
-        ago == 1L -> "yesterday"
-        ago < 7 -> day.dayOfWeek.getDisplayName(DayStyle.SHORT, Locale.getDefault())
-        else -> day.month.getDisplayName(DayStyle.SHORT, Locale.getDefault()) + " " + day.dayOfMonth
-    }
-}
-
-/** The starters above the box: the first open's three, or only the personal ones that apply. */
-fun startersFor(first: Boolean, paired: Boolean, unheard: Int, lastTitle: String?, lastChatId: String?, lastAt: Long = 0, now: Long = System.currentTimeMillis()): List<Starter> {
-    val weather = Starter("What's the weather?", "Today and tomorrow", StarterAction.Send("What's the weather?"))
-    if (first) return listOf(
-        weather,
-        Starter("Explain it simply", "Anything, in plain words", StarterAction.Send("Explain it simply")),
-        Starter("Help me write", "A message or a note", StarterAction.Send("Help me write")),
-    )
-    return listOfNotNull(
-        Starter("Read me my updates", "$unheard new", StarterAction.OpenUpdates).takeIf { unheard > 0 },
-        if (lastTitle != null && lastChatId != null) Starter(lastTitle, dayWord(lastAt, now)?.let { "Carry on from $it" } ?: "Carry on", StarterAction.OpenChat(lastChatId)) else null,
-        Starter("What's running?", "On your PC", StarterAction.Send("What's running?")).takeIf { paired },
-        weather,
-    ).distinctBy { it.title.trim().lowercase() } // a last chat named like a starter shows once (the chat wins)
-}
-
 /** The amber pill shows while something needs the owner, unless it was swiped away for this very count. */
 fun pillVisible(count: Int, dismissedFor: Int): Boolean = count > 0 && count != dismissedFor
 
 private val PillFill = Color(0xFF2A2213)
 private val PillBorder = Color(0xFF6B5420)
 private val PillText = Color(0xFFF3C969)
-private val StarterFill = Color(0xFF1A1D23)
-private val StarterBorder = Color(0xFF2B2F37)
 private val LeadColor = Color(0xFFC3C8D1)
 private val FineColor = Color(0xFF9AA1AD)
 
@@ -179,26 +129,6 @@ fun HomeEmpty(
                 Modifier.fillMaxSize().graphicsLayer { alpha = overlayAlpha(startup.t) }.background(Palette.Ground).testTag("startup-overlay"),
                 contentAlignment = Alignment.Center,
             ) { StartupEye(startup, Modifier.size(eye.dp)) }
-        }
-    }
-}
-
-/** The starters: one row just above the box, scrolling sideways. */
-@Composable
-fun StarterRow(starters: List<Starter>, onTap: (Starter) -> Unit, modifier: Modifier = Modifier) {
-    if (starters.isEmpty()) return
-    val shape = RoundedCornerShape(16.dp)
-    LazyRow(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        itemsIndexed(starters, key = { i, st -> "$i|${st.title}" }) { _, st ->
-            Column(
-                Modifier.heightIn(min = 48.dp).clip(shape).background(StarterFill).border(1.dp, StarterBorder, shape)
-                    .clickable(role = Role.Button) { onTap(st) }
-                    .semantics(mergeDescendants = true) { contentDescription = "${st.title}. ${st.sub}" }
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
-            ) {
-                Text(st.title, style = Type.Small.copy(fontSize = 13.5.sp, lineHeight = 18.sp), color = Palette.Text, maxLines = 1)
-                Text(st.sub, style = Type.Small.copy(fontSize = 13.sp, lineHeight = 16.sp), color = FineColor, maxLines = 1)
-            }
         }
     }
 }

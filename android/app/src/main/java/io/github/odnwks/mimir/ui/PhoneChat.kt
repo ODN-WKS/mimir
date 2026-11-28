@@ -70,8 +70,8 @@ import androidx.compose.ui.semantics.liveRegion
 @Composable
 fun PhoneChat(
     engine: Engine?, nav: Navigator, paired: Boolean = false, pcOnline: Boolean = false, pcName: String = "Your PC", menuWaiting: Int = 0,
-    /** For the home screen: what needs the owner, updates not yet heard, the PC's chosen model, and whether Claude answers there. */
-    needsYou: Int = 0, unheard: Int = 0, pcModel: String? = null, claudeAnswers: Boolean = false,
+    /** For the home screen: what needs the owner, the PC's chosen model, and whether Claude answers there. */
+    needsYou: Int = 0, pcModel: String? = null, claudeAnswers: Boolean = false,
     /** The PC offers Claude for chats (it has the "engines" setting), and how to pick who answers there: "free" or "paid". */
     claudeOffered: Boolean = false, owner: Boolean = true, onPickEngine: (String) -> Unit = {},
     /** False while the PC's choice of who answers has never been read on this phone: nothing is shown as chosen. */
@@ -183,7 +183,7 @@ fun PhoneChat(
             else attachNote = WHISPER_COULD_NOT_START
         }
     }
-    // [typed]: from the message box, not a starter.
+    // [typed]: from the message box.
     val focusManager = LocalFocusManager.current
     val status = io.github.odnwks.mimir.data.StatusCards.shown?.takeIf { it.chat == "chat:${s.chat.id}" && !pcWhisper }
     // What the top bar names, as drawn: it is kept with a message sent under it.
@@ -563,18 +563,6 @@ fun PhoneChat(
                 Text("In ${shown[0]}", style = Type.Small, color = Palette.TextSoft, modifier = Modifier.weight(1f))
                 IconTarget(Glyphs.Close, "Leave ${shown[0]}: the next message is a chat", engine::leaveTask, tint = Palette.TextDim)
             }
-        }
-        if (showHome) {
-            val last = s.earlier.filter { it.topic != null }.maxByOrNull(io.github.odnwks.mimir.data.ListOrder::chat)
-            StarterRow(
-                startersFor(first, paired && owner, unheard, last?.title, last?.id, last?.let(io.github.odnwks.mimir.data.ListOrder::chat) ?: 0),
-                { st -> if (startup.takeSwallowedTap()) return@StarterRow else when (val a = st.action) {
-                    is StarterAction.Send -> send(a.text, false)
-                    StarterAction.OpenUpdates -> nav.selectTab(Tab.Updates)
-                    is StarterAction.OpenChat -> engine.open(a.id)
-                } },
-                Modifier.startupBottom(startup, on = first),
-            )
         }
         // The three dots' "Talk (voice typing)", done here (the mic in the box does the same).
         val startVoice = rememberStartVoice(voice)

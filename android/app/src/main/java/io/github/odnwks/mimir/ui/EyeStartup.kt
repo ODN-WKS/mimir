@@ -94,7 +94,6 @@ class EyeStartup(plays: Boolean) {
     private var active by androidx.compose.runtime.mutableStateOf(plays)
     /** True while it plays. Changes once, at the end, so reading it in composition is cheap. */
     val playing: Boolean get() = active
-    private var swallow = false
     /** The eye's layers are drawn and ready (they are made off the main thread, while the plain resting eye shows). */
     @Volatile private var layersUp = false
     /** True once an eye was composed that makes its layers in the background (nothing to wait for otherwise). */
@@ -113,11 +112,8 @@ class EyeStartup(plays: Boolean) {
 
     fun skip() { t = EYE_DUR; active = false }
 
-    /** Any finger down: it skips, and the tap that did so is swallowed by [takeSwallowedTap]. */
-    fun onTouch() { swallow = false; if (playing) { skip(); swallow = true } }
-
-    /** True once, for the tap whose touch skipped the animation. */
-    fun takeSwallowedTap(): Boolean = swallow.also { swallow = false }
+    /** Any finger down skips it. */
+    fun onTouch() { if (playing) skip() }
 
     /** Runs the clock on the frame clock until the end or a skip. */
     suspend fun run() {

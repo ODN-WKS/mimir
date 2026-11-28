@@ -218,6 +218,49 @@ fn wait_secs(
     }
 }
 
+/// S8 (owner, 2026-11-28): an empty chat has the greeting and the box, and no
+/// suggestion bubbles.
+#[test]
+fn an_empty_chat_has_no_suggestion_bubbles() {
+    let Some(home) = home() else { return };
+    let mut h = home.open();
+    let mut st = home.service();
+    // Paired only so the service is known to be up before the click.
+    let _phone = paired(&mut st);
+    click(&mut h, station_ui::labels::NEW_CHAT);
+    assert!(
+        wait_for(&mut h, |h| shows(h, station_ui::labels::GREETING)),
+        "no greeting\n{}",
+        screen_text(&h)
+    );
+    for _ in 0..20 {
+        h.step();
+    }
+    assert!(
+        shows(&h, station_ui::labels::ASK_HELP),
+        "{}",
+        screen_text(&h)
+    );
+    for gone in ["In one of your projects", "Start a task\n", "s question"] {
+        assert!(!shows(&h, gone), "{gone:?} is shown\n{}", screen_text(&h));
+    }
+    close(h);
+}
+
+/// The bubbles' words and the code that drew them are gone from the window.
+#[test]
+fn the_window_no_longer_has_the_bubbles_words() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for e in std::fs::read_dir(src).unwrap().flatten() {
+        let Ok(text) = std::fs::read_to_string(e.path()) else {
+            continue;
+        };
+        for gone in ["starter_chip", "In one of your projects", "'s question\""] {
+            assert!(!text.contains(gone), "{:?} still has {gone}", e.path());
+        }
+    }
+}
+
 /// A chat a phone saved shows in the window's side list within 2 s, opens,
 /// and says where its answer ran.
 #[test]

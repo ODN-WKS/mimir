@@ -132,8 +132,6 @@ class EyeStartupTest {
         compose.onRoot().performTouchInput { click(center) }
         assertFalse(s.playing)
         assertEquals(EYE_DUR, s.t, 0f)
-        // The touch that skipped is not also a tap on what lay beneath it, once.
-        assertTrue(s.takeSwallowedTap()); assertFalse(s.takeSwallowedTap())
     }
 
     @Test fun typingSkipsToTheEnd() {
@@ -141,8 +139,8 @@ class EyeStartupTest {
         assertTrue(s.playing)
         s.skip()
         assertFalse(s.playing)
-        s.onTouch() // a touch after the end swallows nothing
-        assertFalse(s.takeSwallowedTap())
+        s.onTouch() // a touch after the end changes nothing
+        assertFalse(s.playing)
     }
 
     @Test fun doesNotPlayWithAnimationsRemoved() {

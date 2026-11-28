@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The phone's empty chat (redesign R4): first hello, everyday question, starters, the amber pill, the box. */
+/** The phone's empty chat (redesign R4): first hello, everyday question, the amber pill, the box. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h740dp-xhdpi")
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
@@ -88,7 +88,7 @@ class HomeEmptyTest {
         open(hasChatted = false)
         compose.onNodeWithText("Hi, I'm Mímir.").assertIsDisplayed()
         compose.onNodeWithText(firstOpenLead(Answerer.Phone)).assertIsDisplayed()
-        compose.onNodeWithText("What's the weather?", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("What's the weather?", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Have a PC with Mímir?", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Hi! What can I help with?").assertDoesNotExist()
         compose.onNodeWithText("OK").assertDoesNotExist()
@@ -104,35 +104,6 @@ class HomeEmptyTest {
         compose.onNodeWithText("What can I help with?").assertIsDisplayed()
         compose.onNodeWithText("Hi, I'm Mímir.").assertDoesNotExist()
         compose.onNodeWithText("Have a PC with Mímir?", substring = true).assertDoesNotExist()
-    }
-
-    @Test fun tappingAStarterSendsIt() {
-        val engine = testEngine(tmp.newFolder(), ready = true)
-        val station = FakeStation(LinkStation.empty("test").copy(paired = false))
-        compose.setContent { CompositionLocalProvider(LocalPhoneEngine provides engine) { MimirTheme { AppRoot(station, Navigator()) } } }
-        compose.onNodeWithText("Explain it simply", substring = true).performClick()
-        compose.waitUntil(5000) { engine.state.value.chat.turns.isNotEmpty() }
-        assertEquals("Explain it simply", engine.state.value.chat.turns.first().text)
-        assertTrue(prefs().getBoolean("has_chatted", false))
-    }
-
-    // ---- starters
-
-    @Test fun firstOpenStartersAreTheThreeFixedOnes() {
-        assertEquals(listOf("What's the weather?", "Explain it simply", "Help me write"), startersFor(true, false, 0, null, null).map { it.title })
-        assertEquals(listOf("Today and tomorrow", "Anything, in plain words", "A message or a note"), startersFor(true, false, 0, null, null).map { it.sub })
-    }
-
-    @Test fun everydayStartersAreOnlyThoseThatApply() {
-        val now = 1_800_000_000_000L
-        val day = 86_400_000L
-        assertEquals(listOf("What's the weather?"), startersFor(false, false, 0, null, null).map { it.title })
-        val all = startersFor(false, true, 2, "Grocery list for the week", "c9", now - day, now)
-        assertEquals(listOf("Read me my updates", "Grocery list for the week", "What's running?", "What's the weather?"), all.map { it.title })
-        assertEquals("2 new", all[0].sub)
-        assertEquals("Carry on from yesterday", all[1].sub)
-        assertEquals("On your PC", all[2].sub)
-        assertTrue(startersFor(false, false, 0, "Trip ideas", "c1", now - day, now).none { it.title == "What's running?" || it.title == "Read me my updates" })
     }
 
     // ---- the amber pill
@@ -263,15 +234,5 @@ class HomeEmptyTest {
         compose.onAllNodesWithText(firstOpenFine(Answerer.Pc)).assertCountEquals(0)
         compose.onNodeWithText("Hi, I'm Mímir.").assertIsDisplayed()
         compose.onNodeWithText("Ask me anything. Private by design.").assertIsDisplayed()
-    }
-
-    @Test fun aLastChatNamedLikeAStarterDoesNotRepeatOrCrash() {
-        // Owner's S25, 2026-11-21: the last chat was called "What's running?", the same as a starter; two
-        // chips with one key crashed the home screen.
-        val s = startersFor(first = false, paired = true, unheard = 0, lastTitle = "What's running?", lastChatId = "c1")
-        assertEquals(s.map { it.title.lowercase() }.distinct().size, s.size)
-        assertTrue(s.first { it.title == "What's running?" }.action is StarterAction.OpenChat)
-        compose.setContent { MimirTheme { StarterRow(listOf(s[0], s[0], s[0]), {}) } }
-        compose.waitForIdle()
     }
 }
