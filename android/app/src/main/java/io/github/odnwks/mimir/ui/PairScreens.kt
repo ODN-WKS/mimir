@@ -128,11 +128,7 @@ fun NumberedSteps(steps: List<String>, color: androidx.compose.ui.graphics.Color
 /** A serif title centred between a back arrow and an empty slot. */
 @Composable
 private fun CenteredBackTitle(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconTarget(Glyphs.Back, "Back", onBack)
-        Text(title, style = ScreenTitleStyle, color = Palette.Text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
-        androidx.compose.foundation.layout.Spacer(Modifier.size(48.dp))
-    }
+    TitleBar(title) { IconTarget(Glyphs.Back, "Back", onBack) }
 }
 
 /** Connect your PC: scan the PC's code, or type it. */

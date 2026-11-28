@@ -23,6 +23,7 @@ import io.github.odnwks.mimir.nav.Navigator
 import io.github.odnwks.mimir.nav.Screen
 import io.github.odnwks.mimir.standalone.Llm
 import io.github.odnwks.mimir.ui.AppRoot
+import io.github.odnwks.mimir.ui.applyFullScreen
 import io.github.odnwks.mimir.ui.adaptive.Device
 import io.github.odnwks.mimir.ui.adaptive.LocalDevice
 import io.github.odnwks.mimir.ui.theme.MimirTheme
@@ -38,6 +39,10 @@ import io.github.odnwks.mimir.ui.theme.Motion
  */
 class MainActivity : FragmentActivity() {
     private var check = false
+    /** "Full screen" changed in Settings: applied at once. Held here, as the prefs keep only a weak hold. */
+    private val fullScreenChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == io.github.odnwks.mimir.ui.FULL_SCREEN) applyFullScreen()
+    }
     /** The unlock that confirms one action (YOLO), and the action waiting for it. */
     private lateinit var confirmPrompt: BiometricPrompt
     private var confirmed: (() -> Unit)? = null
@@ -66,6 +71,8 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        getSharedPreferences(io.github.odnwks.mimir.ui.PHONE_CHAT_PREFS, 0).registerOnSharedPreferenceChangeListener(fullScreenChanged)
+        if (io.github.odnwks.mimir.ui.fullScreenOn(this)) applyFullScreen()
         io.github.odnwks.mimir.data.GroundRules.load(this)
         io.github.odnwks.mimir.devlog.DevLogRunner.start(this)
         io.github.odnwks.mimir.data.NetUse.load(this)
@@ -226,6 +233,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // A sheet, a dialog, the keyboard, the lock or another app may have brought the bars back.
+        if (hasFocus) applyFullScreen()
         // Anything that takes the screen's focus (the home key, the recents view, a dialog) puts the shield up first.
         if (!hasFocus) showShield()
         else if (!io.github.odnwks.mimir.ui.AppLock.locked.value || io.github.odnwks.mimir.ui.AppLock.lockInTree) hideShield()

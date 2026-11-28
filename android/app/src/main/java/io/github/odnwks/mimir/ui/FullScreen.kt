@@ -1,0 +1,195 @@
+package io.github.odnwks.mimir.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Rect
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+/** Settings › Look and size › "Full screen": off unless chosen. */
+const val FULL_SCREEN = "full_screen"
+
+fun fullScreenOn(ctx: Context): Boolean = ctx.getSharedPreferences(PHONE_CHAT_PREFS, 0).getBoolean(FULL_SCREEN, false)
+
+/** What full screen does to Android's top bar and bottom buttons. */
+internal interface SystemBars {
+    /** A swipe from an edge shows them for a moment, then they hide again. */
+    fun showOnlyOnSwipe()
+    fun hide()
+    fun show()
+}
+
+internal fun applyFullScreen(on: Boolean, bars: SystemBars) {
+    if (on) { bars.showOnlyOnSwipe(); bars.hide() } else bars.show()
+}
+
+/** The window as the setting says now. Safe to call again and again (every time the window gets focus back). */
+fun Activity.applyFullScreen() {
+    val on = fullScreenOn(this)
+    // Hidden bars leave the strip beside the camera to the app only if the window may go there.
+    if (Build.VERSION.SDK_INT >= 28 && on) {
+        val a = window.attributes
+        val want = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (a.layoutInDisplayCutoutMode != want) { a.layoutInDisplayCutoutMode = want; window.attributes = a }
+    }
+    val c = WindowCompat.getInsetsController(window, window.decorView)
+    applyFullScreen(on, object : SystemBars {
+        override fun showOnlyOnSwipe() { c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
+        override fun hide() = c.hide(WindowInsetsCompat.Type.systemBars())
+        override fun show() = c.show(WindowInsetsCompat.Type.systemBars())
+    })
+}
+
+/** The switch as it is now; it changes the moment the setting does. */
+@Composable
+fun rememberFullScreen(): Boolean {
+    val ctx = LocalContext.current
+    val prefs = remember(ctx) { ctx.getSharedPreferences(PHONE_CHAT_PREFS, 0) }
+    var on by remember(prefs) { mutableStateOf(prefs.getBoolean(FULL_SCREEN, false)) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { p, key -> if (key == FULL_SCREEN) on = p.getBoolean(FULL_SCREEN, false) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        on = prefs.getBoolean(FULL_SCREEN, false)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return on
+}
+
+/** A stand-in camera cut-out in window pixels (checks); null means the window's own. */
+val LocalCameraHole = compositionLocalOf<List<Rect>?> { null }
+
+/**
+ * The strip where Android's top bar was, as Mímir's top rows see it. [hole]: a camera hole in the middle of
+ * the top edge (window pixels, with its margin), which a row goes around. [start] and [end]: room to leave
+ * at the sides for a hole in a corner or a rounded corner. All empty with full screen off.
+ */
+data class TopStrip(val on: Boolean = false, val hole: Rect? = null, val start: Dp = 0.dp, val end: Dp = 0.dp, val holeBottom: Dp = 0.dp) {
+    /** A top row's own space above it: none in full screen, so it reaches the very top. */
+    fun top(usual: Dp): Dp = if (on) 0.dp else usual
+}
+
+val LocalTopStrip = compositionLocalOf { TopStrip() }
+
+@Composable
+fun rememberTopStrip(): TopStrip {
+    if (!rememberFullScreen()) return TopStrip()
+    val density = LocalDensity.current
+    val view = LocalView.current
+    val width = LocalWindowInfo.current.containerSize.width
+    // Read so that a cut-out arriving after the first frame (or a turned screen) is read again.
+    WindowInsets.displayCutout.getTop(density)
+    val insets = ViewCompat.getRootWindowInsets(view)
+    val holes = (LocalCameraHole.current ?: insets?.displayCutout?.boundingRects.orEmpty()).filter { it.top <= 0 && !it.isEmpty }
+    val corner = if (Build.VERSION.SDK_INT >= 31) {
+        view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+    } else 0
+    return with(density) { topStrip(holes, width, corner.toFloat(), 4.dp.toPx(), 48.dp.toPx(), 8.dp.toPx()).let { s ->
+        TopStrip(true, s.hole, s.start.toDp(), s.end.toDp(), s.bottom.toDp())
+    } }
+}
+
+internal class StripPx(val hole: Rect?, val start: Float, val end: Float, val bottom: Int)
+
+/** Sorts the top edge's holes into the middle one (gone around) and corner ones (room left at that side). */
+internal fun topStrip(holes: List<Rect>, width: Int, corner: Float, margin: Float, cornerZone: Float, high: Float): StripPx {
+    // How far a rounded corner reaches in, [high] below the top; a row's own side space covers the first [high].
+    val round = if (corner > high) (corner - kotlin.math.sqrt(corner * corner - (corner - high) * (corner - high)) - high).coerceAtLeast(0f) else 0f
+    var start = round
+    var end = round
+    var middle: Rect? = null
+    var bottom = 0
+    holes.forEach { h ->
+        val m = margin.toInt()
+        val wide = Rect(h.left - m, 0, h.right + m, h.bottom + m)
+        bottom = maxOf(bottom, wide.bottom)
+        when {
+            h.left < cornerZone -> start = maxOf(start, wide.right.toFloat())
+            h.right > width - cornerZone -> end = maxOf(end, (width - wide.left).toFloat())
+            else -> middle = wide
+        }
+    }
+    return StripPx(middle, start, end, bottom)
+}
+
+/**
+ * A top row around a camera hole in the middle: [left] has the room left of the hole, [right] the room
+ * right of it. A row the hole is not over is laid out with [left] taking what [right] leaves.
+ */
+@Composable
+fun AroundHole(hole: Rect, left: @Composable () -> Unit, right: @Composable () -> Unit, modifier: Modifier = Modifier) {
+    val window = LocalWindowInfo.current.containerSize.width
+    val at = rememberRowStart()
+    Layout(listOf(left, right), modifier.then(at.modifier)) { (lefts, rights), limits ->
+        val w = limits.maxWidth
+        val off = at.start(w, window)
+        val over = hole.right - off > 0 && hole.left - off < w
+        val b = rights.map { it.measure(Constraints(maxWidth = if (over) (w - (hole.right - off)).coerceAtLeast(0) else w)) }
+        val most = if (over) (hole.left - off).coerceAtLeast(0) else (w - (b.maxOfOrNull { it.width } ?: 0)).coerceAtLeast(0)
+        val a = lefts.map { it.measure(Constraints(maxWidth = most)) }
+        val h = maxOf((a + b).maxOfOrNull { it.height } ?: 0, if (over) hole.bottom else 0, limits.minHeight)
+        layout(w, h) {
+            a.forEach { it.placeRelative(0, (h - it.height) / 2) }
+            b.forEach { it.placeRelative(w - it.width, (h - it.height) / 2) }
+        }
+    }
+}
+
+/**
+ * Where a row starts in the window. A row as wide as the window starts at its edge (so a page sliding in
+ * is not laid out again on every frame); a narrower one (beside the menu, a tablet's pane) is asked.
+ */
+class RowStart(val modifier: Modifier, private val measured: () -> Int) {
+    fun start(width: Int, window: Int): Int = if (width >= window) 0 else measured()
+}
+
+@Composable
+fun rememberRowStart(): RowStart {
+    var x by remember { mutableIntStateOf(0) }
+    return remember { RowStart(Modifier.onGloballyPositioned { x = it.positionInWindow().x.toInt() }) { x } }
+}
+
+/** One line or more of words that are made smaller rather than ever broken in the middle of a word. */
+@Composable
+fun FitWords(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val longest = text.split(' ').maxOf { measurer.measure(it, style, softWrap = false).size.width }
+        val room = constraints.maxWidth
+        val scale = if (longest <= room || longest == 0) 1f else room.toFloat() / longest * 0.96f
+        Text(text, style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale), color = color, modifier = Modifier.semantics { heading() })
+    }
+}

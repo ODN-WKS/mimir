@@ -139,7 +139,7 @@ const val SETTINGS_VOICE_LINE = "Ingrid's voice, read-aloud speed, talk to type"
 const val SETTINGS_WHO_LINE = "This phone, your PC, online"
 const val SETTINGS_NOTIFICATIONS_LINE = "What to tell me, staying in touch"
 const val SETTINGS_PC_LINE = "Connection, phones that can reach it"
-const val SETTINGS_LOOK_LINE = "Text size, startup animation, keyboard, stop buttons"
+const val SETTINGS_LOOK_LINE = "Text size, full screen, startup animation, keyboard, stop buttons"
 const val SETTINGS_STORAGE_LINE = "What's kept on this phone, delete chats"
 const val SETTINGS_HELP_LINE = "Questions, app updates, Labs"
 
@@ -261,6 +261,8 @@ fun GeneralScreen(state: StationState, nav: Navigator) {
             }
             CapsLabel("STARTUP")
             StartupAnimationSetting()
+            CapsLabel("SCREEN")
+            FullScreenSetting()
             CapsLabel("KEYBOARD")
             KeyboardAutoSetting()
             CapsLabel(STOP_SETTING_TITLE)
@@ -280,6 +282,22 @@ fun KeyboardAutoSetting() {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Open the keyboard by itself", style = Type.BodyTight, color = Palette.Text)
                 Text("A new chat and boxes that need typing put the cursor in and show the keyboard", style = Type.Small, color = Palette.TextDim)
+            }
+        }
+    }
+}
+
+/** The switch "Full screen" (off unless chosen): Android's top bar and bottom buttons are hidden while Mímir is open. */
+@Composable
+fun FullScreenSetting() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(PHONE_CHAT_PREFS, 0) }
+    var on by remember { androidx.compose.runtime.mutableStateOf(fullScreenOn(ctx)) }
+    Panel(padding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)) {
+        SwitchRow(on, { on = it; prefs.edit().putBoolean(FULL_SCREEN, it).apply() }, Modifier.heightIn(min = 56.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Full screen", style = Type.BodyTight, color = Palette.Text)
+                Text("Hides the phone's top bar and buttons while $AI_NAME is open. Swipe from the top edge to see them.".forDevice(), style = Type.Small, color = Palette.TextDim)
             }
         }
     }

@@ -215,7 +215,8 @@ fun SideMenu(
     val working = recentWorking(state)
     val one = !state.paired || state.pcTalks
 
-    Column(modifier.background(MenuColors.Background).fillMaxSize()) {
+    // The slide-out menu keeps clear of the camera by itself; the one that is always open is told to.
+    Column(modifier.background(MenuColors.Background).fillMaxSize().padding(top = if (LocalPermanentMenu.current) LocalTopStrip.current.holeBottom else 0.dp)) {
         MessageBox(query, { query = it }, MENU_SEARCH, MENU_SEARCH, Modifier.fillMaxWidth().focusOnlyWhenTapped().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp), background = Palette.Card, shape = RoundedCornerShape(12.dp))
         fun androidx.compose.foundation.lazy.LazyListScope.newChatRow() {
             item("new") {
@@ -389,11 +390,32 @@ fun MenuTopBar(
     picker: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
+    // A camera in the middle: who answers goes to the side with more room, in a shorter form if it must.
+    val strip = LocalTopStrip.current
+    val hole = strip.hole
+    var word = answerer.forDevice()
+    val wordStyle = TextStyle(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    var chevron = picker != null || onPick != null
+    if (hole != null) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+        val room = with(density) {
+            maxOf(hole.left - (56.dp + strip.start).roundToPx(), window - hole.right - ((if (onMore != null) 100.dp else 56.dp) + strip.end).roundToPx()) -
+                (8.dp + (if (online != null) 16.dp else 0.dp)).roundToPx()
+        }
+        val arrow = with(density) { 24.dp.roundToPx() }
+        if (measurer.measure(word, wordStyle).size.width > room - arrow) word = shortAnswerer(word)
+        // Still tight: the little arrow goes before the word has to shrink (a tap on the word still chooses).
+        if (measurer.measure(word, wordStyle).size.width > room - arrow) chevron = false
+    }
     // Three parts: the menu button, who answers, and the right group ("⋯" and the pencil). Who answers is centred on
     // the screen when there is room, and otherwise takes all the room between the two sides, so it is never cut.
+    val at = rememberRowStart()
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
     androidx.compose.ui.layout.Layout(
         content = {
-            Box { MenuButton(waiting) }
+            Box(Modifier.padding(start = strip.start)) { MenuButton(waiting) }
         Box(contentAlignment = Alignment.TopCenter) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
@@ -403,19 +425,20 @@ fun MenuTopBar(
                             else if (onAnswererHold != null) m.combinedClickableRole({ if (instead != null) instead() else if (onPick != null) onPick() else open = true }, onAnswererHold)
                             else m.clickable(role = Role.Button) { if (instead != null) instead() else if (onPick != null) onPick() else open = true }
                         }
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = if (hole != null) 4.dp else 12.dp)
                         .semantics(mergeDescendants = true) { contentDescription = answererDescription },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (online != null) Dot(if (online) Palette.Green else Palette.TextDim, hollow = false)
-                    Text(answerer.forDevice(), style = TextStyle(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), color = answererColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (hole != null) FitWords(word, wordStyle, answererColor, Modifier.weight(1f, fill = false))
+                    else Text(word, style = wordStyle, color = answererColor, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     trailing?.invoke()
-                    if (picker != null || onPick != null) Icon(Glyphs.Down, null, tint = Palette.TextDim, modifier = Modifier.size(16.dp))
+                    if (chevron) Icon(Glyphs.Down, null, tint = Palette.TextDim, modifier = Modifier.size(16.dp))
                 }
             }
             if (picker != null) DropdownMenu(open, { open = false }, containerColor = Palette.Card) { picker { open = false } }
         }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(end = strip.end), verticalAlignment = Alignment.CenterVertically) {
                 if (onMore != null) Box(
                     Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onMore).semantics { contentDescription = CHAT_MENU },
                     contentAlignment = Alignment.Center,
@@ -423,20 +446,40 @@ fun MenuTopBar(
                 if (onNewChat != null) IconTarget(Glyphs.NewChat, "New chat", onNewChat) else Box(Modifier.size(48.dp))
             }
         },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp).then(at.modifier),
     ) { measurables, constraints ->
         val w = constraints.maxWidth
         val left = measurables[0].measure(androidx.compose.ui.unit.Constraints())
         val right = measurables[2].measure(androidx.compose.ui.unit.Constraints())
-        val mid = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = topBarMidMax(w, left.width, right.width)))
+        // The hole in this row's own pixels (a row filling the window starts 8 dp in); only a hole over it counts.
+        val start = at.start(w + 16.dp.roundToPx(), windowWidth).let { if (it == 0) 8.dp.roundToPx() else it }
+        val holeLeft = hole?.let { it.left - start } ?: 0
+        val holeRight = hole?.let { it.right - start } ?: 0
+        val over = hole != null && holeRight > 0 && holeLeft < w
+        val before = holeLeft - left.width
+        val after = w - right.width - holeRight
+        val room = if (!over) topBarMidMax(w, left.width, right.width) else maxOf(before, after).coerceAtLeast(0)
+        val mid = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = room))
         val h = maxOf(left.height, mid.height, right.height, 52.dp.roundToPx())
         layout(w, h) {
             left.placeRelative(0, (h - left.height) / 2)
             right.placeRelative(w - right.width, (h - right.height) / 2)
-            val x = topBarMidX(w, left.width, right.width, mid.width)
+            val x = when {
+                !over -> topBarMidX(w, left.width, right.width, mid.width)
+                before >= after -> holeLeft - mid.width
+                else -> holeRight
+            }
             mid.placeRelative(x, (h - mid.height) / 2)
         }
     }
+}
+
+/** A shorter way to say who answers, for beside the camera. */
+internal fun shortAnswerer(word: String): String = when (word) {
+    "Your PC" -> "PC"
+    "This phone" -> "Phone"
+    "This tablet" -> "Tablet"
+    else -> word
 }
 
 /** The room who-answers may take: everything between the menu button and the right group. */

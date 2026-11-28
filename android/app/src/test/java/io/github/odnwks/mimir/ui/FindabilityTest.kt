@@ -140,6 +140,14 @@ class FindabilityTest {
         compose.onNodeWithText("version ", substring = true).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun fullScreenIsASwitchOnLookAndSize() {
+        start()
+        settings()
+        tap("Look and size")
+        compose.onNodeWithText("Full screen").performScrollTo().assertIsDisplayed()
+        assertTrue("found by search", findSettings("hide the clock", true).any { it.title == "Look and size" })
+    }
+
     @Test fun theWeeklyWorthSwitchingCheckIsOnModelsWithAnOffSwitch() {
         start { it.copy(updates = listOf(worth) + it.updates) }
         settings()

@@ -84,15 +84,32 @@ val ScreenTitleStyle = Type.PageTitle
  */
 @Composable
 fun CenteredTitleBar(title: String, nav: Navigator) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    TitleBar(title) {
         when {
             nav.current.tabPage -> MenuButton()
             io.github.odnwks.mimir.ui.adaptive.LocalPaneBack.current -> IconTarget(Glyphs.Back, "Back", nav::back)
             else -> Spacer(Modifier.size(48.dp))
         }
+    }
+}
+
+/** A button and a title centred on the page; with a camera in the middle, the title sits left of it, beside the button. */
+@Composable
+fun TitleBar(title: String, button: @Composable () -> Unit) {
+    val strip = LocalTopStrip.current
+    val hole = strip.hole
+    val modifier = Modifier.fillMaxWidth().padding(start = 4.dp + strip.start, end = 4.dp + strip.end, top = strip.top(12.dp), bottom = 8.dp)
+    if (hole == null) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        button()
         Text(title, style = ScreenTitleStyle, color = Palette.Text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
         Spacer(Modifier.size(48.dp))
-    }
+    } else AroundHole(hole, left = {
+        Row(Modifier.padding(start = 4.dp + strip.start), verticalAlignment = Alignment.CenterVertically) {
+            button()
+            // Words move to a second line, or get smaller, rather than being cut.
+            FitWords(title, ScreenTitleStyle, Palette.Text)
+        }
+    }, right = {}, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
 }
 
 /** A small dim capital label over a list ("DOING NOW"). */

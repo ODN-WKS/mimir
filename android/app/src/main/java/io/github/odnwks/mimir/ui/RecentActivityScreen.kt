@@ -189,11 +189,7 @@ fun RecentActivityScreen(state: StationState, station: Station, engine: Engine?,
     val past = unheard == 0 && heardUpdates(state)
     val openUpdates = { nav.open(Screen.Updates, tap.last) }
     Column(Modifier.fillMaxSize().background(Palette.Ground)) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MenuButton()
-            Text(RECENT_TITLE, style = ScreenTitleStyle, color = Palette.Text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
-            Spacer(Modifier.size(48.dp))
-        }
+        TitleBar(RECENT_TITLE) { MenuButton() }
         if (items.isEmpty()) {
             if (unheard > 0) ListenUpdatesLine(unheard, openUpdates, Modifier.padding(horizontal = 12.dp))
             Text(

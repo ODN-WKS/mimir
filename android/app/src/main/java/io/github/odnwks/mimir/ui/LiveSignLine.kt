@@ -39,6 +39,8 @@ import io.github.odnwks.mimir.ui.theme.Type
  */
 @Composable
 fun LiveSignLine(sign: LiveSign?, modifier: Modifier = Modifier, oneLine: Boolean = false, fallback: @Composable () -> Unit = {}) {
+    // Full screen: a task's top row never says what it's doing (the dots under the conversation show it works).
+    if (oneLine && LocalTopStrip.current.on) return
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(sign) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     // The live line only when it has something to say; otherwise the plainer line of an older PC.

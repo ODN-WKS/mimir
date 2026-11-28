@@ -169,13 +169,26 @@ val LocalTapTracker = staticCompositionLocalOf { TapTracker() }
 /** The header of a home screen (Your PC, Updates): menu button, big title, one line under it. */
 @Composable
 fun RootHeader(title: String, subtitle: String, dot: (@Composable () -> Unit)? = null, onSettings: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+    val strip = LocalTopStrip.current
+    strip.hole?.let { hole ->
+        Column(Modifier.fillMaxWidth()) {
+            AroundHole(hole, left = { Box(Modifier.fillMaxWidth().padding(start = 4.dp + strip.start)) { if (!LocalPermanentMenu.current) MenuButton() } }, right = {
+                Row(Modifier.padding(end = 8.dp + strip.end)) {
+                    action?.invoke()
+                    if (onSettings != null) IconTarget(Glyphs.Settings, "Settings", onSettings)
+                }
+            })
+            RootHeaderText(title, subtitle, dot, Modifier.fillMaxWidth())
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(start = strip.start, end = strip.end), verticalAlignment = Alignment.Top) {
         // No bottom tabs: the menu button is how to get anywhere else (hidden while the menu is always open).
-        if (!LocalPermanentMenu.current) Box(Modifier.padding(start = 4.dp, top = 12.dp)) { MenuButton() }
+        if (!LocalPermanentMenu.current) Box(Modifier.padding(start = 4.dp, top = strip.top(12.dp))) { MenuButton() }
         RootHeaderText(title, subtitle, dot, Modifier.weight(1f))
-        if (action != null) Box(Modifier.padding(top = 8.dp)) { action() }
+        if (action != null) Box(Modifier.padding(top = strip.top(8.dp))) { action() }
         // Settings: rare, so up here, out of the thumb's way.
-        if (onSettings != null) Box(Modifier.padding(top = 8.dp, end = 8.dp)) { IconTarget(Glyphs.Settings, "Settings", onSettings) }
+        if (onSettings != null) Box(Modifier.padding(top = strip.top(8.dp), end = 8.dp)) { IconTarget(Glyphs.Settings, "Settings", onSettings) }
     }
 }
 
@@ -206,8 +219,26 @@ fun BackHeader(
     onTitle: (() -> Unit)? = null,
     titleLabel: String = "Options",
 ) {
+    val strip = LocalTopStrip.current
+    strip.hole?.let { hole ->
+        // Back and the title left of the camera, the action right of it; the line under the title below, full width.
+        Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            AroundHole(hole, left = {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp + strip.start), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (io.github.odnwks.mimir.ui.adaptive.LocalPaneBack.current) IconTarget(backIcon, backLabel, onBack)
+                    else Spacer(Modifier.width(12.dp))
+                    if (onTitle != null) TopicButton(title, titleLabel, onTitle, titleStyle, maxLines = 3, start = 0.dp)
+                    else FitWords(title, titleStyle, Palette.Text)
+                }
+            }, right = { Box(Modifier.padding(end = 4.dp + strip.end)) { action?.invoke() } })
+            if (subtitleContent != null || subtitle != null) Box(Modifier.padding(start = 56.dp, end = 16.dp)) {
+                if (subtitleContent != null) subtitleContent() else Text(subtitle.orEmpty(), style = Type.Small, color = Palette.TextDim)
+            }
+        }
+        return
+    }
     Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = if (action != null) 4.dp else 16.dp, top = 12.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 4.dp + strip.start, end = (if (action != null) 4.dp else 16.dp) + strip.end, top = strip.top(12.dp), bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

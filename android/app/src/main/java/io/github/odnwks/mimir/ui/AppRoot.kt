@@ -157,7 +157,8 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
     val prefsContext = LocalContext.current
     val rowKeep = remember { RowKeep(prefsContext.getSharedPreferences(MenuFold.PREFS, 0)) }
     val menuFold = remember { MenuFold(prefsContext.getSharedPreferences(MenuFold.PREFS, 0)) }
-    CompositionLocalProvider(LocalRowKeep provides rowKeep, LocalMenuFold provides menuFold, LocalStandIn provides standIn, LocalTapTracker provides tracker, LocalStandaloneOk provides standaloneOk, LocalUndo provides offerUndo, LocalOpenPage provides { url: String -> nav.open(Screen.Browse(url)) }, LocalEyeStartup provides startup, LocalKeyboardHold provides nav.keyboard) {
+    val strip = rememberTopStrip()
+    CompositionLocalProvider(LocalTopStrip provides strip, LocalRowKeep provides rowKeep, LocalMenuFold provides menuFold, LocalStandIn provides standIn, LocalTapTracker provides tracker, LocalStandaloneOk provides standaloneOk, LocalUndo provides offerUndo, LocalOpenPage provides { url: String -> nav.open(Screen.Browse(url)) }, LocalEyeStartup provides startup, LocalKeyboardHold provides nav.keyboard) {
         // Leaving (home, recents, another app): the box lets go, so coming back never brings the keyboard up.
         val putKeyboardAway = rememberPutKeyboardAway(nav.keyboard)
         androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { putKeyboardAway() }
@@ -241,7 +242,7 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
                         // the keyboard's slide; rarer screens with a box lift as a whole.
                         // A page takes every touch on it: nothing of the chat kept built underneath can be pressed
                         // through a gap (owner, 2026-11-28: the chat's mic answered between a task's model and Send).
-                        Box(Modifier.fillMaxSize().pointerInput(Unit) { }.background(entry.screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (entry.screen.liftsOwnComposer) Modifier else Modifier.imePadding())) {
+                        Box(Modifier.fillMaxSize().pointerInput(Unit) { }.background(entry.screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (entry.screen.liftsOwnComposer) Modifier else Modifier.imePadding()).padding(top = entry.screen.clearOfCamera(strip))) {
                             Limited(rail || permanent, entry.screen.bottomBar, if (permanent) Limits.Lane else Limits.Reading) { ScreenFor(entry.screen, state, station, nav, chatDraft) }
                         }
                     }
@@ -277,7 +278,7 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
                             val screen = r.entry?.screen
                             if (screen == null) PanePlaceholder(r.placeholder)
                             else saveable.SaveableStateProvider("right-${r.entry.key}") {
-                                Box(Modifier.fillMaxSize().background(screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (screen.liftsOwnComposer) Modifier else Modifier.imePadding())) {
+                                Box(Modifier.fillMaxSize().background(screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (screen.liftsOwnComposer) Modifier else Modifier.imePadding()).padding(top = screen.clearOfCamera(strip))) {
                                     Limited(true, screen.bottomBar) { ScreenFor(screen, state, station, nav, chatDraft) }
                                 }
                             }
@@ -329,6 +330,13 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
         }
     }
 }
+
+/**
+ * Room above a page whose top can't go around a camera cut-out: pages with no top row of their own, and
+ * (until its row learns to) a task's.
+ */
+private fun Screen.clearOfCamera(strip: TopStrip) =
+    if (this == Screen.PairDone || this is Screen.Task) strip.holeBottom else 0.dp
 
 /** Chat and a task lift only their composer above the keyboard. */
 private val Screen.liftsOwnComposer: Boolean get() = this == Screen.Chat || this is Screen.Task

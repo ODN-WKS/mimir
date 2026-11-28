@@ -248,19 +248,12 @@ const val END_WHISPER_BUTTON = "End Whisper. Nothing of it is kept"
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WhisperTopBar(onEnd: () -> Unit, onHold: (() -> Unit)? = null, waiting: Int = LocalMenuCount.current) {
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 8.dp).heightIn(min = 48.dp)) {
-        androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart)) { MenuButton(waiting) }
-        // Centred on the screen, whatever the buttons' widths.
-        androidx.compose.foundation.layout.Row(
-            Modifier.align(androidx.compose.ui.Alignment.Center), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        ) {
-            Icon(Glyphs.EyeClosed, null, tint = Palette.Whisper, modifier = Modifier.size(24.dp))
-            Text(WHISPER_NAME, style = io.github.odnwks.mimir.ui.ScreenTitleStyle, color = Palette.Whisper, modifier = Modifier.semantics { heading() })
-        }
-        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val strip = LocalTopStrip.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val name: @Composable () -> Unit = { Text(WHISPER_NAME, style = io.github.odnwks.mimir.ui.ScreenTitleStyle, color = Palette.Whisper, maxLines = 1, modifier = Modifier.semantics { heading() }) }
+    val end: @Composable (Modifier) -> Unit = { place ->
         androidx.compose.foundation.layout.Box(
-            Modifier.align(androidx.compose.ui.Alignment.CenterEnd).heightIn(min = 48.dp).widthIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            place.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
                 .combinedClickable(
                     role = androidx.compose.ui.semantics.Role.Button, onClick = onEnd,
                     onLongClickLabel = if (onHold != null) EMERGENCY_EXIT else null,
@@ -268,6 +261,26 @@ fun WhisperTopBar(onEnd: () -> Unit, onHold: (() -> Unit)? = null, waiting: Int 
                 ).padding(horizontal = 12.dp).semantics { contentDescription = END_WHISPER_BUTTON },
             contentAlignment = androidx.compose.ui.Alignment.Center,
         ) { Text(WHISPER_END, style = Type.BodyTight.copy(fontWeight = FontWeight.SemiBold), color = Palette.Red) }
+    }
+    val hole = strip.hole
+    if (hole != null) AroundHole(hole, left = {
+        // Beside the camera: the shorter form (the word without the eye).
+        androidx.compose.foundation.layout.Row(Modifier.padding(start = 4.dp + strip.start), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            MenuButton(waiting)
+            FitWords(WHISPER_NAME, io.github.odnwks.mimir.ui.ScreenTitleStyle, Palette.Whisper)
+        }
+    }, right = { end(Modifier.padding(end = 4.dp + strip.end)) }, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+    else androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(start = 4.dp + strip.start, end = 4.dp + strip.end, top = strip.top(12.dp), bottom = 8.dp).heightIn(min = 48.dp)) {
+        androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart)) { MenuButton(waiting) }
+        // Centred on the screen, whatever the buttons' widths.
+        androidx.compose.foundation.layout.Row(
+            Modifier.align(androidx.compose.ui.Alignment.Center), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Icon(Glyphs.EyeClosed, null, tint = Palette.Whisper, modifier = Modifier.size(24.dp))
+            name()
+        }
+        end(Modifier.align(androidx.compose.ui.Alignment.CenterEnd))
     }
 }
 
