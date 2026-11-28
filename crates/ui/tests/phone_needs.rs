@@ -216,18 +216,6 @@ fn filed(v: serde_json::Value) -> Filed {
 
 // ---- a fake Firebase server ----
 
-#[allow(dead_code)]
-fn until(mut f: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < end {
-        if f() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    false
-}
-
 // ---- Phase 4: needs you ----
 
 #[test]

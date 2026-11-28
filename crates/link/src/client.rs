@@ -19,8 +19,8 @@ pub fn generate_key() -> [u8; 32] {
 
 struct Pairing {
     conn: Connection,
-    #[allow(dead_code)]
-    send: SendStream,
+    /// Kept so the pairing stream stays open (dropping it finishes it).
+    _send: SendStream,
     recv: RecvStream,
 }
 
@@ -131,7 +131,14 @@ impl Client {
             .map_err(|_| "The PC didn't answer.".to_string())?
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "The PC closed the pairing.".to_string())?;
-            Ok::<_, String>((Pairing { conn, send, recv }, reply))
+            Ok::<_, String>((
+                Pairing {
+                    conn,
+                    _send: send,
+                    recv,
+                },
+                reply,
+            ))
         })?;
         match reply {
             PairReply::Words { words } => {

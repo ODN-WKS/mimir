@@ -5143,9 +5143,11 @@ impl Service {
         deleted: bool,
     ) -> Result<mimir_proto::ChatPutDone, String> {
         let now = crate::talk::now_ms();
+        // The developer log's chat words are the owner's own only: another
+        // person's never go there.
         let said: Vec<(String, String)> = turns
             .iter()
-            .filter(|t| t.user && crate::devlog::enabled())
+            .filter(|t| t.user && person == crate::people::OWNER && crate::devlog::enabled())
             .map(|t| (t.id.clone(), t.text.clone()))
             .collect();
         // The app's own check ("Run checks" in Labs) leaves no chat behind,

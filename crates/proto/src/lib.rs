@@ -2061,16 +2061,6 @@ pub enum Event {
     Updates {
         cards: Vec<UpdateCard>,
     },
-    /// Labs: a test is using the phones. Each phone with the Labs switch on
-    /// shows "<name> is testing — please don't touch" over its screen until
-    /// about `until` (a clock time in words, "7:15 PM"). Only the PC sends it.
-    TestNotice {
-        name: String,
-        what: String,
-        until: String,
-    },
-    /// Labs: the test is over; the notice comes down.
-    TestNoticeOff,
     /// What Claude is doing on this PC, each time it changes (window only;
     /// only while the Labs switch is on, else `None`).
     Activity {
@@ -2141,8 +2131,6 @@ impl Event {
                 | Event::Reply { .. }
                 | Event::NeedsYou { .. }
                 | Event::Updates { .. }
-                | Event::TestNotice { .. }
-                | Event::TestNoticeOff
                 | Event::TalkPiece { .. }
                 | Event::TalkDone { .. }
                 | Event::ChatChanged { .. }
@@ -2161,12 +2149,7 @@ impl Event {
     pub fn for_other_people(&self) -> bool {
         matches!(
             self,
-            Event::Welcome { .. }
-                | Event::Snapshot { .. }
-                | Event::Ready
-                | Event::Reply { .. }
-                | Event::TestNotice { .. }
-                | Event::TestNoticeOff
+            Event::Welcome { .. } | Event::Snapshot { .. } | Event::Ready | Event::Reply { .. }
         )
     }
 
@@ -2191,9 +2174,6 @@ impl Event {
             Event::Live { .. }
                 | Event::Screen { .. }
                 | Event::Reply { .. }
-                // A phone that connects later must not show a notice for a test long over.
-                | Event::TestNotice { .. }
-                | Event::TestNoticeOff
                 | Event::Activity { .. }
                 // Sent with each snapshot.
                 | Event::RecentFinished { .. }

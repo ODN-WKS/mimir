@@ -588,9 +588,12 @@ impl Talk {
                         f.push(("kind", "answer".into()));
                     }
                 }
+                // The words only of an answer to the owner.
                 match &result {
-                    Ok(t) => crate::devlog::log_text("talk", "answer", f, &t.text),
-                    Err(_) => crate::devlog::log("talk", "answer", f),
+                    Ok(t) if job.person == crate::people::OWNER => {
+                        crate::devlog::log_text("talk", "answer", f, &t.text)
+                    }
+                    _ => crate::devlog::log("talk", "answer", f),
                 }
             }
             let st = match &result {

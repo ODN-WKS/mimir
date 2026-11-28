@@ -666,8 +666,6 @@ impl Station {
             }
             Event::NeedsYou { items } => self.needs = items,
             Event::Updates { cards } => self.updates = cards,
-            // Labs: only phones show the test notice.
-            Event::TestNotice { .. } | Event::TestNoticeOff => {}
             // The phone's alerts; the window has nothing to show for them.
             Event::Finished { .. } | Event::RecentFinished { .. } => {}
             // The phone's "Running on your PC" list.

@@ -678,12 +678,7 @@ fn sec11_another_person_is_pushed_nothing_of_the_owners_work() {
         .seen
         .other
         .iter()
-        .filter(|e| {
-            !matches!(
-                e,
-                Event::Snapshot { .. } | Event::TestNotice { .. } | Event::TestNoticeOff
-            )
-        })
+        .filter(|e| !matches!(e, Event::Snapshot { .. }))
         .map(|e| format!("{e:?}").chars().take(60).collect())
         .collect();
     assert!(
@@ -1999,4 +1994,99 @@ fn n3_a_text_message_stays_on_the_usual_model() {
             .is_none()
     );
     assert_eq!(*asked.lock().unwrap(), vec![USUAL]);
+}
+
+/// The developer log's lines of one kind, read until the owner's line of
+/// chat `last` is on the disk (it is written after the others).
+fn logged(home: &TestHome, ev: &str, last: &str) -> Vec<serde_json::Value> {
+    let dir = home.root.join(".local/state/mimir/devlog");
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let lines: Vec<serde_json::Value> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|f| std::fs::read_to_string(f.path()).ok())
+            .flat_map(|t| {
+                t.lines()
+                    .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| v["ev"] == ev && v.get("chat").is_some())
+            .collect();
+        if lines.iter().any(|v| v["chat"] == last) {
+            return lines;
+        }
+        assert!(Instant::now() < end, "no {ev} line for {last}: {lines:?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn log_chats_too(home: &TestHome) {
+    home.write_settings(serde_json::json!({
+        "projects": [home.project.display().to_string()],
+        "phone_relays": false,
+        "labs_devlog": true,
+        "labs_devlog_chats": true,
+    }));
+}
+
+/// "Include my normal chats" is the owner's choice about their own chats:
+/// what another person types never goes into the developer log.
+#[test]
+fn the_developer_log_never_holds_another_persons_typed_words() {
+    let Some(home) = home() else { return };
+    log_chats_too(&home);
+    let mut st = home.service();
+    let mut mine = paired_as(&mut st, None);
+    let mut ana = paired_as(&mut st, Some("Ana"));
+    ana.put("c-ana", None, vec![user("u1", "ana's private note")], false);
+    mine.put("c-mine", None, vec![user("u2", "my own note")], false);
+    let lines = logged(&home, "turn", "c-mine");
+    assert!(
+        lines.iter().any(|v| v["text"] == "my own note"),
+        "the owner's own words are logged: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|v| v["chat"] != "c-ana" && v["text"] != "ana's private note"),
+        "another person's words were logged: {lines:?}"
+    );
+}
+
+/// Nor does the answer written to another person.
+#[test]
+fn the_developer_log_never_holds_an_answer_to_another_person() {
+    let Some(home) = home() else { return };
+    let _ = fake_ollama(&["Oslo is ", "the capital."]);
+    picked(&home);
+    log_chats_too(&home);
+    let mut st = home.service();
+    let mut mine = paired_as(&mut st, None);
+    let mut ana = paired_as(&mut st, Some("Ana"));
+    ana.talk("c-ana", "t1", "Hello from Ana", true);
+    assert!(
+        ana.seen.until(&ana.p, |s| s.done.contains_key("t1.a")),
+        "no answer for Ana"
+    );
+    mine.talk("c-mine", "t2", "Hello", true);
+    assert!(
+        mine.seen.until(&mine.p, |s| s.done.contains_key("t2.a")),
+        "no answer"
+    );
+    let lines = logged(&home, "answer", "c-mine");
+    assert!(
+        lines
+            .iter()
+            .any(|v| v["chat"] == "c-mine" && v["text"] == "Oslo is the capital."),
+        "the owner's answer is logged: {lines:?}"
+    );
+    // Hers keeps its line (times and sizes), without the words.
+    assert!(
+        lines
+            .iter()
+            .any(|v| v["chat"] == "c-ana" && v.get("text").is_none()),
+        "another person's answer was logged: {lines:?}"
+    );
 }

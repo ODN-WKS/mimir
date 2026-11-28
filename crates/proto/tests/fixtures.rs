@@ -235,12 +235,6 @@ fn write_the_examples() {
             call_id: 8,
             result: Err("A phone can't do that.".into()),
         },
-        Event::TestNotice {
-            name: "Breaker".into(),
-            what: "Break test".into(),
-            until: "7:15 PM".into(),
-        },
-        Event::TestNoticeOff,
         Event::Updates {
             cards: vec![
                 UpdateCard {

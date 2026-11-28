@@ -338,35 +338,6 @@ impl App {
     }
 }
 
-/// A pre-lowercased search index for one task: built once per task revision,
-/// never lowercased again on each keystroke.
-#[allow(dead_code)] // kept for its test; the side list searches with `matches`
-pub(crate) struct TaskIndex {
-    pub id: String,
-    pub lowered: String,
-}
-
-#[allow(dead_code)]
-impl TaskIndex {
-    /// Build the index for a task (lowercased once here, never again).
-    pub fn new(task: &mimir_core::task::Task) -> Self {
-        let mut lowered = task.title.to_lowercase();
-        for e in &task.entries {
-            match e {
-                mimir_core::task::Entry::You(t) | mimir_core::task::Entry::Claude(t) => {
-                    lowered.push('\n');
-                    lowered.push_str(&t.to_lowercase());
-                }
-                _ => {}
-            }
-        }
-        TaskIndex {
-            id: task.id.clone(),
-            lowered,
-        }
-    }
-}
-
 /// Whether a task matches what is typed in the search box.
 /// `needle` must already be lowercased by the caller (once per keystroke,
 /// not once per task).
@@ -379,13 +350,6 @@ fn matches(needle: &str, l: &TaskView) -> bool {
             }
             _ => false,
         })
-}
-
-/// Whether a pre-built `TaskIndex` matches the already-lowercased needle.
-/// No `.to_lowercase()` calls here — lowercasing happened once at index time.
-#[allow(dead_code)]
-pub(crate) fn index_matches(needle: &str, idx: &TaskIndex) -> bool {
-    needle.is_empty() || idx.lowered.contains(needle)
 }
 
 /// What the project list is drawn from.
@@ -1778,38 +1742,5 @@ mod tests {
         assert_eq!(chat_when(now - 30 * 3600, now), "yesterday");
         assert_eq!(chat_when(now - 3 * 86_400, now), "Sat");
         assert_eq!(chat_when(now - 40 * 86_400, now), "Oct 5");
-    }
-
-    #[test]
-    fn search_no_lowercase_per_frame() {
-        // Build an index for a fake task.
-        let mut task = mimir_core::task::Task::new(
-            "t1".to_string(),
-            "Find the Bug".to_string(),
-            String::new(),
-            0,
-        );
-        task.entries.push(mimir_core::task::Entry::You(
-            "Look in the Config File".to_string(),
-        ));
-        task.entries.push(mimir_core::task::Entry::Claude(
-            "Check the YAML Settings".to_string(),
-        ));
-        let idx = TaskIndex::new(&task);
-        // The index stores everything lowercased.
-        assert!(idx.lowered.contains("find the bug"), "title lowercased");
-        assert!(
-            idx.lowered.contains("look in the config file"),
-            "you entry lowercased"
-        );
-        assert!(
-            idx.lowered.contains("check the yaml settings"),
-            "claude entry lowercased"
-        );
-        // Matching against a pre-lowercased needle does not re-lowercase.
-        let needle = "bug";
-        assert!(index_matches(needle, &idx), "needle found in index");
-        assert!(!index_matches("missing", &idx), "missing needle not found");
-        assert!(index_matches("", &idx), "empty needle matches all");
     }
 }
