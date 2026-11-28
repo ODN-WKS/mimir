@@ -239,7 +239,9 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
                         // The keyboard pushes up only what sits above it: Chat and a task lift just their
                         // composer (and the dock), so the rest isn't measured again on every frame of
                         // the keyboard's slide; rarer screens with a box lift as a whole.
-                        Box(Modifier.fillMaxSize().background(entry.screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (entry.screen.liftsOwnComposer) Modifier else Modifier.imePadding())) {
+                        // A page takes every touch on it: nothing of the chat kept built underneath can be pressed
+                        // through a gap (owner, 2026-11-28: the chat's mic answered between a task's model and Send).
+                        Box(Modifier.fillMaxSize().pointerInput(Unit) { }.background(entry.screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (entry.screen.liftsOwnComposer) Modifier else Modifier.imePadding())) {
                             Limited(rail || permanent, entry.screen.bottomBar, if (permanent) Limits.Lane else Limits.Reading) { ScreenFor(entry.screen, state, station, nav, chatDraft) }
                         }
                     }

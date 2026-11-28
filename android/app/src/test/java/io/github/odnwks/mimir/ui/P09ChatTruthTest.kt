@@ -47,15 +47,10 @@ class P09ChatTruthTest {
     @Test fun pcStaysTheAnswererWhileItAnswers() = assertFalse(whoNow(true, true, true, true, "pc", null, false, false).phoneTookOver)
     @Test fun autoPickIsNeverShownForAnotherModel() = assertEquals("Your PC's model", pcModelWord(null))
 
-    // Item 11 (phone part): use left, or nothing when unknown.
-    @Test fun useLeftShowsTheShareLeft() {
-        assertEquals("Claude use left this week: 38% · resets in 3 days", usageLeftWords(Usage("62%", 62, "resets in 3 days")))
-        assertEquals("38%", usageLeftShort(Usage("62%", 62, "")))
-    }
-    @Test fun useLeftSaysNotReadYetWithoutAReading() {
-        assertEquals(null, usageLeftWords(Usage("—", 0, "")))
-        assertEquals(null, usageLeftShort(Usage("—", 0, "")))
-    }
+    // Item 11 (phone part): use left in the side menu, or nothing when unknown. The line above the chat's box
+    // is gone (owner, 2026-11-28: "can we finally get rid of this everywhere please").
+    @Test fun useLeftShowsTheShareLeft() = assertEquals("38%", usageLeftShort(Usage("62%", 62, "")))
+    @Test fun useLeftSaysNothingWithoutAReading() = assertEquals(null, usageLeftShort(Usage("—", 0, "")))
 
     // Item 23: the box takes the cursor when asked, and not when the setting is off.
     private fun box(tick: Int) {

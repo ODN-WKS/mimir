@@ -192,13 +192,13 @@ class P33KeyboardTest {
         assertClosed(REPLY)
     }
 
-    /** After a touch the person is driving again: a task opened then has the cursor, as before. */
-    @Test fun aTaskOpenedAfterATouchStillTakesTheCursor() {
+    /** After a touch the person is driving again, and a task opened then still takes no cursor (owner, 2026-11-28). */
+    @Test fun aTaskOpenedAfterATouchTakesNoCursor() {
         start(FakeStation())
         leaveAndReturn()
         compose.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(center.x, 4f)); up() }
         open(Screen.Task(ExampleData.TASK_ALLOW))
-        assertTrue("a task opened by hand has the cursor", focused(REPLY))
+        assertClosed(REPLY)
     }
 
     // ---------- New chat still opens it (0.09 item 23) ----------

@@ -99,16 +99,10 @@ fun PhoneChat(
     // A Whisper's words are never put in the screen state Android keeps; an ordinary chat's box is.
     val inWhisper = remember { BooleanArray(1) }
     var draft by rememberSaveable(stateSaver = remember { androidx.compose.runtime.saveable.Saver<String, String>({ if (inWhisper[0]) "" else it }, { it }) }) { mutableStateOf("") }
-    // New chat, Ask Claude and opening the app on a brand-new empty chat put the cursor in the box and bring the
-    // keyboard up (Settings can turn it off). An existing chat opens without it, so it can be read.
+    // New chat and Ask Claude put the cursor in the box and bring the keyboard up (Settings can turn it off).
+    // Opening the app never does, on an empty chat either (owner, 2026-11-28): the person taps the box first.
     // It starts at 0 so returning to the tab or turning the phone never rings it.
     var focusTick by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        if (nav.takeFirstChat() && engine.state.value.chat.let { it.turns.isEmpty() && it.queued.isEmpty() }) {
-            nav.keyboard.emptyChatAtStart()
-            focusTick++
-        }
-    }
     LaunchedEffect(nav.askTick) { if (nav.takeAsk()) focusTick++ }
     // The PC answers pings: a message is never "waiting" then, so Send stays on and no stale red line shows (QA2 #7, #15, #19).
     val pcReady = paired && pcOnline && (s.usePc || !s.supported) && !s.whisper
@@ -582,10 +576,6 @@ fun PhoneChat(
                 } },
                 Modifier.startupBottom(startup, on = first),
             )
-        }
-        // Claude use left this week, with the model choice: only once the PC has a reading.
-        if (paired && claudeOffered && !s.whisper && !pcWhisper) link?.state?.collectAsStateWithLifecycle()?.value?.usage?.let(::usageLeftWords)?.let { words ->
-            Text(words, style = Type.Small, color = Palette.TextDim, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp).testTag("usage-left"))
         }
         // The three dots' "Talk (voice typing)", done here (the mic in the box does the same).
         val startVoice = rememberStartVoice(voice)

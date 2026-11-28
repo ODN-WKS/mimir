@@ -210,23 +210,17 @@ class KeyboardHold {
     var held = false
         private set
     private var started = false
-    /** Held only because the app has just started: nothing has been sent, left or touched yet. */
-    private var fromStart = false
 
     /** The app's first screen (once: the lock and a rebuilt screen don't start it again). */
     fun appStarted() {
         if (started) return
         started = true
         held = true
-        fromStart = true
     }
 
-    /** A brand-new empty chat shown as the app opens may still take the cursor: there is nothing to read. */
-    fun emptyChatAtStart() { if (fromStart) release() }
+    fun hold() { held = true }
 
-    fun hold() { held = true; fromStart = false }
-
-    fun release() { held = false; fromStart = false }
+    fun release() { held = false }
 }
 
 /** What the phone chat's topic sheet hands back to the open chat. */
@@ -334,10 +328,6 @@ class Navigator(start: Screen = Screen.Chat) {
     private var askTaken = 0
     /** True once for each "Ask Claude" the one chat has not answered yet. */
     fun takeAsk(): Boolean = (askTick > askTaken).also { askTaken = askTick }
-
-    private var firstChatSeen = false
-    /** True once: for the first chat shown since the app started. */
-    fun takeFirstChat(): Boolean = (!firstChatSeen).also { firstChatSeen = true }
 
     /**
      * The window gained or lost room for two panes (the tablet turned, or a split screen changed).

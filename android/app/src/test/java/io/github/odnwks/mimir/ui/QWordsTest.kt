@@ -44,7 +44,7 @@ class QWordsTest {
         compose.waitForIdle()
         compose.onNodeWithText(MENU_USAGE).assertDoesNotExist()
         compose.onNodeWithText("not read yet", substring = true).assertDoesNotExist()
-        assertNull(usageLeftWords(Usage("—", 0, "")))
+        assertNull(usageLeftShort(Usage("—", 0, "")))
     }
 
     @Test fun aNameMadeFromTheFirstWordsIsNotRepeatedUnderIt() {

@@ -2,8 +2,6 @@
 # tools/check-all.sh. Fix one, then: python3 -I tools/message_lint.py --update
 claude-name	android/app/src/main/java/io/github/odnwks/mimir/data/LinkStation.kt	Claude isn't signed in on your PC. Open Mímir on your PC to sign in, or use your PC's own model.
 claude-name	android/app/src/main/java/io/github/odnwks/mimir/data/Mapping.kt	Not read yet: sign in to Claude Code on your PC, and check it is online.
-claude-name	android/app/src/main/java/io/github/odnwks/mimir/ui/ChatTruth.kt	Claude use left this week: ${100 - u.percent}%
-claude-name	android/app/src/main/java/io/github/odnwks/mimir/ui/ChatTruth.kt	Claude use this week: not read yet
 claude-name	android/app/src/main/java/io/github/odnwks/mimir/ui/SideMenu.kt	Claude use left
 claude-name	crates/ui/src/labels.rs	Claude Code is not signed in on this PC, so your Anthropic plan's 7-day use can't be read. Sign in under Settings › Models.
 claude-name	crates/ui/src/labels.rs	Mímir is checking Claude Code and will read your Anthropic plan's 7-day use shortly.
