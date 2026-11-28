@@ -211,8 +211,6 @@ class Engine(
     private val memoryMb: () -> Long = { ModelTester.residentMb() },
     /** Turns the folder the owner chose (its saved address) into something to read; null: it can't be read. */
     private val ownFolders: (String) -> OwnFolder? = { null },
-    private val chatRepo: io.github.odnwks.mimir.data.store.ChatRepository? = null,
-    private val modelLedger: io.github.odnwks.mimir.data.store.ModelLedger? = null,
 ) {
     /** Chats deleted whose Undo hasn't passed yet: still in the file, not on screen. */
     private val undoable = ArrayList<LocalChat>()
@@ -455,7 +453,6 @@ class Engine(
         // Another model than the own one: the own one is let go (it is only ever read from its folder, so nothing is deleted).
         if (!OwnModels.isOwn(id) && Catalog.own != null) forgetOwnChoice()
         _state.update { it.copy(model = id, problem = null) }
-        modelLedger?.setChosen(id)
         refreshStatus()
         persist()
     }
@@ -507,7 +504,6 @@ class Engine(
     fun chatBytes(): Long = store.bytes()
 
     fun delete(id: String) {
-        modelLedger?.recordDelete(id)
         if (_state.value.testing?.id == id) cancelTest()
         if (loadedModel == id) writer.execute { closeModel(); loadedModel = null }
         fileFor(id).delete()
@@ -546,7 +542,6 @@ class Engine(
             files[m.visionFile] = v.sha256
         }
         lastUsed[m.id] = now()
-        modelLedger?.recordDownload(m.id)
         setStatus(m.id, ModelStatus.Ready)
         refreshStatus()
         persist()
@@ -772,7 +767,7 @@ class Engine(
     private fun forgetGone(gone: List<String>) {
         // The PC is told too, so the chat goes from every device and never comes back.
         pendingDeletes += gone
-        gone.forEach { forgetChatDraft(it); chatRepo?.deleteChat(it) }
+        gone.forEach { forgetChatDraft(it) }
         flushDrafts()
         if (gone.isNotEmpty()) persist()
     }
@@ -2680,7 +2675,6 @@ class Engine(
                     // The next save writes everything again, so this is retried by itself.
                     _state.update { st -> st.copy(problem = "Your chats couldn't be saved just now. Mímir will try again.") }
                 }
-            if (s.chat.turns.isNotEmpty() && !s.whisper) chatRepo?.saveChat(s.chat)
         }
         if (sync) syncSoon()
     }

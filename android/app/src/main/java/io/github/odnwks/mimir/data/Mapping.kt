@@ -85,13 +85,6 @@ object Mapping {
             NeedsYouItem(i.askId, k, name(i.project), age(nowSeconds - i.created), i.text, i.task, choices, i.serious, i.leavesPC)
         }
 
-    /** PCS-10: the warning shown for an action that leaves this PC and can't be undone. */
-    const val LEAVES_PC_WARNING = "Leaves this PC and is permanent, so check it first"
-
-    /** Whether the approval UI should show the leaves-PC warning for this item. */
-    fun approvalWarning(item: NeedsYouItem): String? =
-        if (item.leavesPC) LEAVES_PC_WARNING else null
-
     private val LIST_ITEM = Regex("""^\s*(?:[-*+]|\d+[.)])\s+""")
 
     /**

@@ -64,8 +64,6 @@ class LinkStation(
     private val clock: () -> Long = System::currentTimeMillis,
     /** The link itself (the real one; a check stands in one of its own). */
     private val api: io.github.odnwks.mimir.link.LinkApi = io.github.odnwks.mimir.link.NativeLink,
-    private val identityStore: io.github.odnwks.mimir.data.store.IdentityStore? = null,
-    private val chatRepo: io.github.odnwks.mimir.data.store.ChatRepository? = null,
 ) : Station, io.github.odnwks.mimir.standalone.PcTalk {
     private val lock = Any()
     private val attachments = PendingAttachments(attachDir, vault.codec)
@@ -415,8 +413,6 @@ class LinkStation(
                 // A call made between the old session ending and this one starting was registered against the old session.
                 replies.failAll()
                 synchronized(lock) { connected = true; reconnect.connected() }
-                // PHD-03: re-send unsent turns on reconnect
-                chatRepo?.unsent()?.forEach { (chatId, turn) -> /* PHD-03: re-send stub — wired through Engine */ }
                 // PHD-04: show the PC's refused reason, or our own fallback if the PC gave none.
                 call(Wire.hello(appVersion, phoneName(), null)) { _, err ->
                     if (err != null && err != WENT_AWAY) {
@@ -623,10 +619,6 @@ class LinkStation(
             synchronized(lock) { talking.remove(answer) }
         }
         return sent
-    }
-
-    fun onTurnAck(chatId: io.github.odnwks.mimir.data.store.ChatId, turnIndex: Int) {
-        chatRepo?.markSent(chatId, turnIndex)
     }
 
     override fun stopTalk(chatId: String, turnId: String) { call(Wire.talkStop(chatId, turnId)) }
