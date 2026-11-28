@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -342,54 +341,6 @@ fun HelpAnswerScreen(id: String, state: StationState, nav: Navigator) {
     val topic = HELP_TOPICS.firstOrNull { it.id == id }
     Page(topic?.question ?: "Help", nav) {
         Panel { Text(helpAnswer(id, state.paired), style = Type.Body, color = Palette.TextSoft) }
-    }
-}
-
-/**
- * The read-aloud speed: a slider from 50% to 150% in 5% steps (the same speed everywhere: Settings ›
- * Voice, every chat's and task's sheet, the Updates player), on top of each voice's own pace. It
- * takes the new speed when the finger lifts; "Play at this speed" reads a short line at that speed, and only
- * when tapped.
- */
-@Composable
-fun SpeedRow(state: StationState, station: Station, icon: Boolean = false) {
-    val chosen = io.github.odnwks.mimir.audio.ReadSpeed.snap(state.player.speed)
-    var pending by androidx.compose.runtime.remember(chosen) { androidx.compose.runtime.mutableFloatStateOf(chosen) }
-    val voice = rememberReadAloud()
-    val reading by voice.reading.collectAsStateWithLifecycle()
-    val hearing = reading == SPEED_SAMPLE_ID
-    val readying by voice.gettingReady.collectAsStateWithLifecycle()
-    val waiting = hearing && readying == SPEED_SAMPLE_ID
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            // In a sheet it lines up with the rows' icons.
-            if (icon) Icon(Glyphs.Speaker, null, tint = Palette.Text, modifier = Modifier.size(22.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Read-aloud speed", style = Type.BodyTight, color = Palette.Text)
-                Text("For every message you have read aloud, and the Updates player", style = Type.Small, color = Palette.TextDim)
-            }
-            Text(io.github.odnwks.mimir.audio.ReadSpeed.percent(pending), style = Type.BodyTight.copy(fontWeight = FontWeight.SemiBold), color = Palette.BlueText)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.Slider(
-                value = pending,
-                onValueChange = { pending = io.github.odnwks.mimir.audio.ReadSpeed.snap(it) },
-                onValueChangeFinished = { if (pending != chosen) station.setSpeed(pending) },
-                valueRange = io.github.odnwks.mimir.audio.ReadSpeed.MIN..io.github.odnwks.mimir.audio.ReadSpeed.MAX,
-                steps = io.github.odnwks.mimir.audio.ReadSpeed.STEPS,
-                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Palette.BlueText, activeTrackColor = Palette.BlueText),
-                modifier = Modifier.weight(1f).semantics {
-                    contentDescription = "Read-aloud speed"
-                    stateDescription = io.github.odnwks.mimir.audio.ReadSpeed.percent(pending)
-                },
-            )
-            SmallButton(
-                when { waiting -> "Getting ${voice.voiceName ?: "the voice"} ready…"; hearing -> "Stop"; else -> "Play at this speed" },
-                { voice.speed = pending; voice.toggle(SPEED_SAMPLE_ID, SPEED_SAMPLE) },
-                description = when { waiting -> "Getting the voice ready. Tap to stop"; hearing -> "Stop the sample"; else -> "Hear a sample at ${io.github.odnwks.mimir.audio.ReadSpeed.percent(pending)}" },
-                animate = true,
-            )
-        }
     }
 }
 

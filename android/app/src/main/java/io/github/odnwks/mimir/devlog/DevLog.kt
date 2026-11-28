@@ -78,8 +78,6 @@ class DevLog(
             return if (atOnce || sync || bufferBytes <= 0 || pendingBytes >= bufferBytes) write() else false
         }
 
-        fun hasPending() = pending.isNotEmpty()
-
         /** Writes what has gathered, in as few appends as the file size allows. Returns true if a new file was started. */
         fun write(): Boolean {
             if (pending.isEmpty()) return false

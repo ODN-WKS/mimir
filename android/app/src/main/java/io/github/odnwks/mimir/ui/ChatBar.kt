@@ -11,7 +11,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,11 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.odnwks.mimir.ui.theme.LocalReduceMotion
 import io.github.odnwks.mimir.ui.theme.Palette
@@ -53,30 +50,6 @@ fun privacyLine(pc: Boolean = false): String = when {
     pc -> PRIVACY_LINE_PC
     io.github.odnwks.mimir.online.Online.settings.value.lookups -> PRIVACY_LINE
     else -> PRIVACY_LINE_OFFLINE
-}
-
-/**
- * The chat's slim top bar: never the app's name. The chat's topic (once it has a first message)
- * with a small down-chevron: a tap opens everything for this chat. Then Whisper, New chat, Settings.
- */
-@Composable
-fun SlimChatHeader(
-    topic: String?, onTopic: (() -> Unit)?, onSettings: () -> Unit,
-    /** The eye: the chat's mode, and its menu (Chats, New chat, New Whisper). */
-    whisper: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 8.dp, end = 8.dp, top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) {
-            if (onTopic != null) TopicButton(topic, CHAT_OPTIONS, onTopic, Type.BodyTight.copy(fontWeight = FontWeight.SemiBold))
-            else if (topic != null) Text(topic, style = Type.BodyTight.copy(fontWeight = FontWeight.SemiBold), color = Palette.Text, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp).semantics { heading() })
-        }
-        // The eye always sits right beside Settings, and nothing else shares the bar, so it never moves.
-        whisper?.invoke()
-        IconTarget(Glyphs.Settings, "Settings", onSettings)
-    }
 }
 
 /** What the topic's chevron says to TalkBack (and to anyone looking for the chat's options). */
@@ -113,20 +86,6 @@ fun TopicEditor(current: String, onCancel: () -> Unit = {}, onDone: (String) -> 
         MessageBox(text, { text = it }, "Chat name", "Chat name", Modifier.fillMaxWidth(), autoFocus = true)
         BigButton("Done", Look.Primary, { onDone(text) }, height = 48.dp)
         BigButton("Cancel", Look.Outline, onCancel, height = 48.dp)
-    }
-}
-
-/** A slim top bar for a conversation: a small name (with an optional dot) and its icons. */
-@Composable
-fun SlimTopBar(title: String, dot: (@Composable () -> Unit)? = null, line: String? = null, actions: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // No words for the screen's name (TalkBack still hears it); only the PC's dot.
-            Box(Modifier.semantics { heading(); contentDescription = title }) { dot?.invoke() }
-            // Only while it matters (the PC away): one small line beside the name.
-            if (line != null) Text(line, style = Type.Small, color = Palette.TextDim, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        actions()
     }
 }
 

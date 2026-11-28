@@ -118,16 +118,6 @@
                 android:value="Keeps the user's own encrypted connection to their PC open while a task they started works or waits for them, to tell them within seconds when it finishes or needs them." />
         </service>
 
-        <!-- Labs: keeps the don't-touch notice over the screen while a test runs. -->
-        <service
-            android:name=".labs.NoticeService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Shows an on-screen notice that an automated test is using this device, when the user switched it on." />
-        </service>
-
         <!-- The check job's foreground type on Android 11 and older. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

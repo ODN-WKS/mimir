@@ -1,74 +1,67 @@
 package io.github.odnwks.mimir.ui
 
+import io.github.odnwks.mimir.nav.Navigator
+import io.github.odnwks.mimir.nav.Screen
 import io.github.odnwks.mimir.ui.adaptive.Shortcut
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * PHU-15: every shortcut key combo from the help screen triggers the documented action.
- * Uses a test double for [ShortcutActions] to avoid any Android framework dependency.
- */
+/** PHU-15: what each keyboard shortcut does at the app's root ([navShortcut]). */
 class KeyboardShortcutWiredTest {
 
-    private class RecordingActions : ShortcutActions {
-        val fired = mutableListOf<String>()
-        override fun goToChat() { fired += "chat" }
-        override fun goToStatus() { fired += "status" }
-        override fun goToUpdates() { fired += "updates" }
-        override fun goToSettings() { fired += "settings" }
-        override fun askClaude() { fired += "ask" }
-        override fun search() { fired += "search" }
-        override fun nextNeedsYou() { fired += "nextNeedsYou" }
-        override fun allowCard() { fired += "allow" }
-        override fun dontAllowCard() { fired += "dontAllow" }
-        override fun pauseClaude() { fired += "pause" }
-        override fun openTalk() { fired += "talk" }
-        override fun showKeyList() { fired += "keys" }
-        override fun sendMessage() { fired += "send" }
+    /** Presses [cut] on a fresh app that stands on [start]; the navigator it left, and whether it was handled. */
+    private fun fire(cut: Shortcut, paired: Boolean = true, start: Screen = Screen.Chat): Pair<Boolean, Navigator> {
+        val nav = Navigator(start)
+        return navShortcut(cut, nav, paired) to nav
     }
 
-    private fun fire(cut: Shortcut, paired: Boolean = true, cardAsking: Boolean = false): List<String> {
-        val a = RecordingActions()
-        handleShortcut(cut, a, paired, cardAsking)
-        return a.fired
+    private fun goesTo(cut: Shortcut, screen: Screen, start: Screen = Screen.Chat) {
+        val (handled, nav) = fire(cut, start = start)
+        assertTrue("$cut is handled", handled)
+        assertEquals("$cut", screen, nav.current)
+    }
+
+    private fun asksForTheBox(cut: Shortcut) {
+        val (handled, nav) = fire(cut, start = Screen.Status)
+        assertTrue("$cut is handled", handled)
+        assertEquals(Screen.Chat, nav.current)
+        assertEquals(1, nav.askTick)
+    }
+
+    private fun doesNothing(cut: Shortcut, paired: Boolean = true) {
+        val (handled, nav) = fire(cut, paired, start = Screen.Status)
+        assertFalse("$cut is not handled", handled)
+        assertEquals(Screen.Status, nav.current)
+        assertEquals(0, nav.askTick)
     }
 
     @Test
     fun each_shortcut_triggers_its_documented_action() {
-        assertEquals(listOf("chat"), fire(Shortcut.Chat))
-        assertEquals(listOf("status"), fire(Shortcut.Status))
-        assertEquals(listOf("updates"), fire(Shortcut.Updates))
-        assertEquals(listOf("settings"), fire(Shortcut.Settings))
-        assertEquals(listOf("ask"), fire(Shortcut.AskClaude))
-        assertEquals(listOf("ask"), fire(Shortcut.MessageBox))
-        assertEquals(listOf("search"), fire(Shortcut.Search))
-        assertEquals(listOf("nextNeedsYou"), fire(Shortcut.NextNeedsYou))
-        assertEquals(listOf("pause"), fire(Shortcut.Pause))
-        assertEquals(listOf("talk"), fire(Shortcut.Talk))
-        assertEquals(listOf("keys"), fire(Shortcut.Keys))
+        goesTo(Shortcut.Chat, Screen.Chat, start = Screen.Status)
+        goesTo(Shortcut.Status, Screen.Status)
+        goesTo(Shortcut.Updates, Screen.Updates)
+        goesTo(Shortcut.Settings, Screen.Settings)
+        asksForTheBox(Shortcut.AskClaude)
+        asksForTheBox(Shortcut.MessageBox)
+        goesTo(Shortcut.Search, Screen.AllTasks())
+        goesTo(Shortcut.NextNeedsYou, Screen.NeedsYou)
     }
 
+    /** The root doesn't act on these: the key is left for whatever is on screen. */
     @Test
-    fun allow_and_dont_allow_fire_only_when_card_is_asking() {
-        assertEquals(listOf("allow"), fire(Shortcut.Allow, cardAsking = true))
-        assertTrue("Allow with no card does nothing", fire(Shortcut.Allow, cardAsking = false).isEmpty())
-        assertEquals(listOf("dontAllow"), fire(Shortcut.DontAllow, cardAsking = true))
-        assertTrue("DontAllow with no card does nothing", fire(Shortcut.DontAllow, cardAsking = false).isEmpty())
-    }
-
-    @Test
-    fun send_fires_when_paired() {
-        assertEquals(listOf("send"), fire(Shortcut.Send, paired = true))
+    fun the_rest_are_left_alone() {
+        listOf(Shortcut.Allow, Shortcut.DontAllow, Shortcut.Pause, Shortcut.Talk, Shortcut.Keys, Shortcut.Send)
+            .forEach { doesNothing(it) }
     }
 
     @Test
     fun shortcuts_blocked_before_pairing() {
-        // Before pairing, only Chat / Status / Updates / Settings / Keys are allowed.
-        assertTrue(fire(Shortcut.Chat, paired = false).isNotEmpty())
-        assertTrue(fire(Shortcut.Settings, paired = false).isNotEmpty())
-        assertTrue("AskClaude needs pairing", fire(Shortcut.AskClaude, paired = false).isEmpty())
-        assertTrue("Search needs pairing", fire(Shortcut.Search, paired = false).isEmpty())
+        // Before pairing, only Chat / Status / Updates / Settings are allowed.
+        assertTrue(fire(Shortcut.Chat, paired = false).first)
+        assertTrue(fire(Shortcut.Settings, paired = false).first)
+        doesNothing(Shortcut.AskClaude, paired = false)
+        doesNothing(Shortcut.Search, paired = false)
     }
 }

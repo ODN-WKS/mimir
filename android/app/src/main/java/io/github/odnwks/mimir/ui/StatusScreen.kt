@@ -37,7 +37,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -314,30 +313,6 @@ private fun DoingRow(t: io.github.odnwks.mimir.data.Task, open: () -> Unit) {
         Icon(Glyphs.Next, null, tint = Palette.TextDim, modifier = Modifier.size(20.dp))
     }
 }
-
-/**
- * The working state's dot: a few soft 1.6 s pulses when it shows, then a still dot (QA C4: nothing
- * redraws for hours while a task works); a still dot with animations removed.
- */
-@Composable
-fun WorkingDot() {
-    val reduce = LocalReduceMotion.current
-    val pulse = remember { androidx.compose.animation.core.Animatable(1f) }
-    if (!reduce) LaunchedEffect(Unit) {
-        repeat(WORKING_PULSES) {
-            pulse.animateTo(0.55f, androidx.compose.animation.core.tween(800))
-            pulse.animateTo(1f, androidx.compose.animation.core.tween(800))
-        }
-    }
-
-    Box(
-        Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.BlueLight.copy(alpha = 0.25f)),
-        contentAlignment = Alignment.Center,
-    ) { Box(Modifier.size(8.dp).graphicsLayer { this.alpha = if (reduce) 1f else pulse.value }.clip(androidx.compose.foundation.shape.CircleShape).background(Palette.BlueLight)) }
-}
-
-/** How many times the working dot pulses when it shows, before it holds still. */
-private const val WORKING_PULSES = 3
 
 @Composable
 fun Bar(fraction: Float, height: androidx.compose.ui.unit.Dp, track: Color = Palette.Track, fill: Color = Palette.BlueLight) {

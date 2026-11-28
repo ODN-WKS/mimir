@@ -26,10 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.odnwks.mimir.data.Answer
 import io.github.odnwks.mimir.data.NeedsKind
@@ -43,18 +41,6 @@ import io.github.odnwks.mimir.ui.theme.Motion
 import io.github.odnwks.mimir.ui.theme.Palette
 import io.github.odnwks.mimir.ui.theme.Type
 import io.github.odnwks.mimir.ui.theme.motionSpec
-
-private data class KindLook(val bg: Color, val border: Color, val accent: Color, val body: Color, val icon: ImageVector)
-
-private fun NeedsKind.look() = when (this) {
-    NeedsKind.Permission -> KindLook(Palette.BlueCard, Palette.BlueBorder, Palette.BlueText, Palette.Text, Glyphs.Lock)
-    NeedsKind.Question -> KindLook(Palette.AmberCard, Palette.AmberBorder, Palette.AmberText, Palette.AmberSoft, Glyphs.Question)
-    NeedsKind.CheckFix -> KindLook(Palette.GreenCard, Palette.GreenBorder, Palette.GreenText, Palette.Text, Glyphs.Check)
-    NeedsKind.Approve -> KindLook(Palette.Card, Palette.LineStrong, Palette.Purple, Palette.Text, Glyphs.Document)
-    NeedsKind.Choose -> KindLook(Palette.Card, Palette.LineStrong, Palette.BlueText, Palette.Text, Glyphs.Question)
-    NeedsKind.Release -> KindLook(Palette.AmberCard, Palette.AmberBorder, Palette.AmberText, Palette.AmberSoft, Glyphs.Document)
-    NeedsKind.CheckFailing -> KindLook(Palette.Card, Palette.LineStrong, Palette.AmberText, Palette.Text, Glyphs.Question)
-}
 
 /** One answer button on a question card: its words, and what it does when tapped. */
 class AskButton(val label: String, val act: () -> Unit)
@@ -171,80 +157,5 @@ fun AskCard(item: NeedsYouItem, modifier: Modifier, buttons: List<AskButton>, sa
             }
         }
         if (sayMore != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LinkText("Say something else…", sayMore, color = Palette.TextDim) }
-    }
-}
-
-@Composable
-fun NeedsCard(item: NeedsYouItem, modifier: Modifier, open: () -> Unit, answer: (Answer) -> Unit, choose: (Int) -> Unit = {}) {
-    val look = item.kind.look()
-    val head = "${item.kind.label} · ${item.project} · ${item.age}"
-    // Items from a task open it; the others are answered right here.
-    val inline = item.taskId == null && (item.kind != NeedsKind.Approve || item.choices.isNotEmpty())
-    Panel(
-        modifier.then(if (inline) Modifier.semantics { contentDescription = "${item.kind.label}, ${item.project}" } else Modifier),
-        background = look.bg, border = look.border,
-        onClick = if (inline) null else open,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(look.icon, null, tint = look.accent, modifier = Modifier.size(18.dp))
-            Text(head, style = Type.Small.copy(fontWeight = FontWeight.SemiBold), color = look.accent)
-        }
-        if (item.kind == NeedsKind.Question) MarkdownText(item.text, style = Type.BodyTight, color = look.body)
-        else Text(item.text, style = Type.BodyTight, color = look.body)
-        if (inline) when (item.kind) {
-            NeedsKind.CheckFix -> if (item.choices.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("It works", Look.Primary, { answer(Answer.ItWorks) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-                BigButton("Still broken", Look.Outline, { answer(Answer.StillBroken) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-            }
-            NeedsKind.Release -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val undo = LocalUndo.current
-                BigButton("Release", Look.Amber, { undo(Undoable("Releasing · ${item.project}", later = { answer(Answer.Release) })) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-                BigButton("Keep for later", Look.AmberOutline, { answer(Answer.KeepForLater) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-            }
-            NeedsKind.CheckFailing -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("Ask to fix it", Look.Primary, { answer(Answer.AskClaudeToFix) }, height = 48.dp, fontSize = 15)
-                BigButton("Keep for later", Look.Outline, { answer(Answer.KeepForLater) }, height = 48.dp, fontSize = 15)
-            }
-            NeedsKind.Approve -> BigButton(item.choices.first(), Look.Primary, { answer(Answer.Approve) }, height = 48.dp, fontSize = 15)
-            // Another Claude session on the PC asks (a terminal, claude.ai): the PC sends
-            // Allow, Don't allow, Always allow, Answer on the PC, answered by their number.
-            // Always allow writes a lasting rule, so it is given only on the PC.
-            NeedsKind.Permission -> if (item.choices.size == 4) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The same order as the task's dock: Don't allow on the left, Allow on the right.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BigButton(item.choices[1], Look.Outline, { choose(1) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-                    BigButton(item.choices[0], Look.Primary, { choose(0) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-                }
-                BigButton(item.choices[3], Look.Outline, { choose(3) }, height = 48.dp, fontSize = 15)
-            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item.choices.forEachIndexed { i, c ->
-                    BigButton(c, if (i == 0) Look.Primary else Look.Outline, { choose(i) }, height = 48.dp, fontSize = 15)
-                }
-            }
-            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item.choices.forEachIndexed { i, c ->
-                    BigButton(c, if (i == 0) Look.Primary else Look.Outline, { choose(i) }, height = 48.dp, fontSize = 15)
-                }
-            }
-        } else if (item.kind == NeedsKind.Permission) {
-            // Answered right here; the card still opens the task for the details.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The same order as the task's dock: Don't allow on the left, Allow on the right.
-                BigButton("Don't allow", Look.Outline, { answer(Answer.DontAllow) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-                BigButton("Allow", Look.Primary, { answer(Answer.Allow) }, Modifier.weight(1f), height = 48.dp, fontSize = 15)
-            }
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Open the task", style = Type.Label.copy(fontWeight = FontWeight.SemiBold), color = look.accent, modifier = Modifier.weight(1f))
-                Icon(Glyphs.Next, null, tint = look.accent, modifier = Modifier.size(20.dp))
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (item.kind == NeedsKind.Approve) "Read it" else "Open the task",
-                    style = Type.Label.copy(fontWeight = FontWeight.SemiBold), color = look.accent, modifier = Modifier.weight(1f),
-                )
-                Icon(Glyphs.Next, null, tint = look.accent, modifier = Modifier.size(20.dp))
-            }
-        }
     }
 }

@@ -364,7 +364,6 @@ object Wire {
             return seq to when (e) {
                 "Ready" -> Ev.Ready
                 "ModelsChanged" -> Ev.ModelsChanged
-            "TestNoticeOff" -> Ev.TestNoticeOff
                 else -> Ev.Other(e)
             }
         }
@@ -393,7 +392,6 @@ object Wire {
             "RecentFinished" -> (v as JSONObject).getJSONArray("items").let { a -> Ev.RecentFinished((0 until a.length()).map { finishedItem(a.getJSONObject(it)) }) }
             "PcSessions" -> Ev.PcSessions(pcSessionList((v as JSONObject).getJSONArray("sessions")))
             "Usage" -> Ev.Other(name)
-            "TestNotice" -> (v as JSONObject).let { Ev.TestNotice(it.getString("name"), it.optString("what"), it.optString("until")) }
             "TalkPiece" -> (v as JSONObject).let { Ev.TalkPiece(it.getString("chat_id"), it.getString("turn_id"), it.optInt("n"), it.optString("text"), it.optBoolean("thinking")) }
             "TalkDone" -> (v as JSONObject).let { d ->
                 val r = d.getJSONObject("result")
@@ -587,9 +585,6 @@ sealed interface Ev {
     data class Reply(val callId: Long, val ok: Any?, val err: String?) : Ev
     data class NeedsYou(val items: List<LItem>) : Ev
     data class Updates(val cards: List<LCard>) : Ev
-    /** Labs: a test is using the phones; show the don't-touch notice (if its switch is on). */
-    data class TestNotice(val name: String, val what: String, val until: String) : Ev
-    data object TestNoticeOff : Ev
     /** What this phone's person may choose changed on the PC. */
     data object ModelsChanged : Ev
     /** The next words of a chat answer the PC writes ([n] counts from 0; [thinking] is never the answer). */

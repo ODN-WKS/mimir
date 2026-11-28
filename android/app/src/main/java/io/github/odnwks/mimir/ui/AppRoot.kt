@@ -476,50 +476,8 @@ private fun Limited(on: Boolean, clearBottom: Boolean, max: androidx.compose.ui.
     Centered(max, if (clearBottom) Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else Modifier) { content() }
 }
 
-/**
- * Actions a keyboard shortcut can trigger; injectable for unit tests (PHU-15).
- */
-interface ShortcutActions {
-    fun goToChat()
-    fun goToStatus()
-    fun goToUpdates()
-    fun goToSettings()
-    fun askClaude()
-    fun search()
-    fun nextNeedsYou()
-    fun allowCard()
-    fun dontAllowCard()
-    fun pauseClaude()
-    fun openTalk()
-    fun showKeyList()
-    fun sendMessage()
-}
-
-/** Routes a [Shortcut] to the appropriate action (PHU-15). Returns true when handled. */
-fun handleShortcut(cut: Shortcut, actions: ShortcutActions, paired: Boolean, cardAsking: Boolean): Boolean {
-    // Before pairing, only tab navigation and Settings.
-    if (!paired && cut !in setOf(Shortcut.Chat, Shortcut.Status, Shortcut.Updates, Shortcut.Settings, Shortcut.Keys)) return false
-    when (cut) {
-        Shortcut.Chat -> actions.goToChat()
-        Shortcut.Status -> actions.goToStatus()
-        Shortcut.Updates -> actions.goToUpdates()
-        Shortcut.Settings -> actions.goToSettings()
-        Shortcut.AskClaude, Shortcut.MessageBox -> actions.askClaude()
-        Shortcut.Search -> actions.search()
-        Shortcut.NextNeedsYou -> actions.nextNeedsYou()
-        Shortcut.Allow -> if (cardAsking) actions.allowCard() else return false
-        Shortcut.DontAllow -> if (cardAsking) actions.dontAllowCard() else return false
-        Shortcut.Pause -> actions.pauseClaude()
-        Shortcut.Talk -> actions.openTalk()
-        Shortcut.Keys -> actions.showKeyList()
-        Shortcut.Send -> actions.sendMessage()
-        else -> return false
-    }
-    return true
-}
-
 /** The keyboard shortcuts that move around the app (Section 7 of the tablet redesign). */
-private fun navShortcut(cut: Shortcut, nav: Navigator, paired: Boolean): Boolean {
+internal fun navShortcut(cut: Shortcut, nav: Navigator, paired: Boolean): Boolean {
     // Before pairing, the tabs and Settings; the rest needs the PC.
     if (!paired && cut !in setOf(Shortcut.Chat, Shortcut.Status, Shortcut.Updates, Shortcut.Settings)) return false
     when (cut) {

@@ -475,7 +475,7 @@ object Net {
     fun answerGuard(url: URL) {
         val host = url.host.orEmpty().lowercase()
         val builtIn = host in ANSWER_HOSTS
-        if (!builtIn && host !in ownAnswerHosts) throw Refused("that service is not set up")
+        if (!answerHostAllowed(host)) throw Refused("that service is not set up")
         if (url.protocol != "https") throw Refused("only secure (https) addresses are used")
         if (!builtIn) { checkForTor(url); checkAddress(url) }
     }

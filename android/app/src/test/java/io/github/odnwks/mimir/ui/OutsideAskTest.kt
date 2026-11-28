@@ -42,7 +42,7 @@ class OutsideAskTest {
         compose.setContent {
             MimirTheme {
                 Column(Modifier.fillMaxWidth().background(Palette.Ground).padding(16.dp)) {
-                    NeedsCard(item, Modifier, open = {}, answer = {}, choose = { chosen = it })
+                    AskCard(item, Modifier, askButtons(item, answer = {}, choose = { chosen = it }), sayMore = null)
                 }
             }
         }

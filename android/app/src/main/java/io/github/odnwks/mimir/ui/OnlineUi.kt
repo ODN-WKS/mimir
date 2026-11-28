@@ -29,13 +29,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.odnwks.mimir.online.LookupLog
 import io.github.odnwks.mimir.online.Online
 import io.github.odnwks.mimir.ui.theme.Palette
 import io.github.odnwks.mimir.ui.theme.Type
@@ -47,7 +43,6 @@ const val WEATHER_PLACE = "Weather place"
 const val SEARCH_SWITCH = "Search the web"
 const val SEARCH_ABOUT = "When you ask me to search, or for news or a price. Only the few words needed are sent."
 const val SEARCH_ROUTE = "Goes through your PC when it is connected. A search may sometimes be blocked."
-const val LOOKED_UP = "Looked up"
 const val ENCYCLOPEDIAS = "Wikipedia and Grokipedia"
 const val ENCYCLOPEDIAS_ABOUT = "For \u201cwhat is\u201d and \u201cwho was\u201d questions. Pick Wikipedia, Grokipedia or both. Only the few words needed go to the site you pick. A site may sometimes block this."
 
@@ -150,23 +145,5 @@ fun LookupSettings(modifier: Modifier = Modifier) {
         } else {
             ListRow(WEATHER_PLACE, s.place?.name ?: "Not set yet. I ask the first time you want the weather.", { editing = true })
         }
-    }
-}
-
-/** Privacy check › Looked up: every lookup, newest first (the words only while the app runs). */
-@Composable
-fun LookedUpPanel() {
-    val all by LookupLog.entries.collectAsStateWithLifecycle()
-    Panel(spacing = 6.dp) {
-        Text(LOOKED_UP, style = Type.BodyTight.copy(fontWeight = FontWeight.SemiBold), color = Palette.Text, modifier = Modifier.semantics { heading() })
-        if (all.isEmpty()) Text("Nothing yet. When I look something up for you (like the weather), it shows here: when, which site, and the few words sent.", style = Type.Small, color = Palette.TextSoft)
-        val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-        all.take(30).forEach { e ->
-            Text(
-                listOfNotNull(time.format(java.util.Date(e.at)), e.site, e.words.takeIf { it.isNotEmpty() }?.let { "\"$it\"" }, e.route.words, sizeWords(e.bytes)).joinToString(" · "),
-                style = Type.Small, color = Palette.TextSoft,
-            )
-        }
-        if (all.size > 30) Text("and ${all.size - 30} earlier", style = Type.Small, color = Palette.TextDim)
     }
 }

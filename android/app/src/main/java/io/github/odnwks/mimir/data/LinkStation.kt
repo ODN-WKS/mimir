@@ -219,8 +219,6 @@ class LinkStation(
     fun workingCount(): Int = synchronized(lock) { maxOf(lastWorking, 0) }
     /** Items that wait for the person; sessions running outside Mímir never keep the link open. */
     fun waitingCount(): Int = synchronized(lock) { items.count { !io.github.odnwks.mimir.alerts.OutsideTasks.contains(it.task) } }
-    /** Whether [task] runs outside Mímir (a terminal, the Claude app) and isn't carried on from this phone. */
-    fun isOutside(task: String?): Boolean = io.github.odnwks.mimir.alerts.OutsideTasks.contains(task)
     /** The PC sends finished items (an older one doesn't: today's 5-minute check only). */
     fun pcFinishedEvents(): Boolean = synchronized(lock) { Wire.FINISHED_EVENTS in pcFeatures }
 
@@ -540,7 +538,6 @@ class LinkStation(
                 is Ev.Reply -> {
                     replies.answered(ev.callId)?.let { cb -> after = { cb(ev.ok, ev.err) } }
                 }
-                is Ev.TestNotice, is Ev.TestNoticeOff -> {}
                 is Ev.ModelsChanged -> after = { refreshModels() }
                 is Ev.TalkPiece -> talking[ev.turnId]?.let { l -> after = { l.piece(ev.text, ev.thinking) } }
                 is Ev.TalkDone -> talking[ev.turnId]?.let { l -> after = { l.done(ev.turn, ev.err) } }

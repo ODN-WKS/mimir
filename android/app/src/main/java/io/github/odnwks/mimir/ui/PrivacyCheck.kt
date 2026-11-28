@@ -23,9 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,13 +37,12 @@ import io.github.odnwks.mimir.ui.theme.Type
 import kotlinx.coroutines.delay
 
 const val AIRPLANE_LINE = "Turn on Airplane mode: $AI_NAME and Whisper keep working without the internet. Only lookups (like the weather) need it, and a Whisper never looks anything up."
-const val NOTHING_SENT = "Nothing sent during this chat"
 
 /** How often the counts on screen are brought up to date. */
 private const val LOOK_MS = 2_000L
 
 /**
- * The open Mímir or Whisper chat, for its live line: what this app had sent when the chat opened.
+ * The open Mímir or Whisper chat, for the chat menu's sent line: what this app had sent when the chat opened.
  * Null while no such chat is open.
  */
 object OpenChat {
@@ -58,31 +55,6 @@ fun WatchWhatThisChatSends(key: Any) {
     DisposableEffect(key) {
         OpenChat.sentAtOpen = NetUse.sentNow() ?: -1L
         onDispose { OpenChat.sentAtOpen = null }
-    }
-}
-
-/** "Nothing sent during this chat", kept up to date while it shows (or what the app did send). */
-@Composable
-fun ChatSentLine(modifier: Modifier = Modifier, pc: Boolean = false) {
-    val start = OpenChat.sentAtOpen ?: return
-    var sent by remember { mutableStateOf(0L) }
-    LaunchedEffect(start) {
-        while (true) {
-            sent = NetUse.sentNow()?.let { now -> if (start < 0 || now < start) 0L else now - start } ?: 0L
-            delay(LOOK_MS)
-        }
-    }
-    Row(
-        modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(if (sent == 0L) Glyphs.Check else Glyphs.Info, null, tint = if (sent == 0L) Palette.Green else Palette.TextDim, modifier = Modifier.size(22.dp))
-        Text(
-            if (sent == 0L) NOTHING_SENT
-            else "${sizeWords(sent)} sent by this app while this chat was open: " +
-                (if (pc) "your messages go only to your PC" else "your messages stay on the phone") + "; lookups are listed in Settings › Privacy",
-            style = Type.Small, color = Palette.TextSoft, modifier = Modifier.weight(1f),
-        )
     }
 }
 

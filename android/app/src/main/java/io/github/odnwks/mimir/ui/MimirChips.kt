@@ -92,15 +92,6 @@ val LocalModel.chipName: String get() = name.substringBefore(',').trim()
 /** The beginner word on the box's model chip: "Balanced", "Smartest" (a model of your own: its name). */
 val LocalModel.chipWord: String get() = plainName.substringBefore(" ·").trim()
 
-/** The small grey mark under an answer: where it ran (Stage 1, 2.2). Null when nothing is known. */
-fun answerMark(ran: String?, pcName: String, whisper: Boolean): Pair<androidx.compose.ui.graphics.vector.ImageVector, String>? = when {
-    whisper -> Glyphs.Lock to "Whisper · this phone"
-    ran == "pc" -> Glyphs.Monitor to pcName
-    ran == "phone" -> Glyphs.Phone to "This phone"
-    ran == "paid" -> Glyphs.Monitor to "Online"
-    else -> null
-}
-
 /** What an effort does with this model (Thorough thinks first only on models that can). */
 fun effortAbout(e: Effort, model: LocalModel): String =
     if (e == Effort.Thorough && !model.thinking) "Longer, fuller answers" else e.about

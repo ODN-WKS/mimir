@@ -36,10 +36,6 @@ object Search {
         }
     }.filter { (it.url.startsWith("https://") || it.url.startsWith("http://")) && Net.hostOf(it.url).isNotEmpty() }
 
-    /** "Brave, Google CSE": the engines behind results from the PC, as names. */
-    fun engineNames(results: List<Result>): String = results.flatMap { it.engines }.distinct().take(4)
-        .joinToString(", ") { e -> e.split(' ').joinToString(" ") { w -> if (w.length <= 3) w.uppercase() else w.replaceFirstChar { it.uppercase() } } }
-
     /**
      * Through the PC (a normal-mode chat only: a Whisper never goes near the PC), PC-first
      * (PHW-04, PHE-14): the PC's SearXNG is asked first and waited on for up to [PC_FIRST_MS].

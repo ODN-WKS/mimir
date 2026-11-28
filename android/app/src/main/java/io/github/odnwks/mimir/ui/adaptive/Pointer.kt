@@ -68,9 +68,6 @@ fun Modifier.hoverLight(shape: Shape = RoundedCornerShape(12.dp), hand: Boolean 
         }
 }
 
-/** The line between the panes shows a resize pointer. */
-fun Modifier.resizePointer(): Modifier = this.pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
-
 /**
  * A right-click opens the same menu a long press does, at the pointer.
  * [onMenu] gets the place inside this element. A plain tap or click is left for the element itself.

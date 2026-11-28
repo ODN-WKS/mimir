@@ -16,7 +16,6 @@ interface Probes {
     fun lookupsOn(): Boolean
     /** Whether a plain lookup worked. */
     fun lookup(): Boolean
-    fun elapsed(): Long = System.nanoTime() / 1_000_000
 }
 
 data class PcAnswer(val reachedMs: Long, val answered: Boolean)
