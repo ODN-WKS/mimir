@@ -371,8 +371,9 @@ pub fn describe(tool: &str, input: &Value) -> String {
     match tool {
         "Bash" => {
             let d = get("description");
+            // Never the command itself: it means nothing to read. It is in the step's detail.
             if d.is_empty() {
-                format!("Ran {}", short(get("command"), 60))
+                "Ran a command on your PC".to_string()
             } else {
                 short(d, 70)
             }
@@ -386,7 +387,8 @@ pub fn describe(tool: &str, input: &Value) -> String {
         "WebSearch" => format!("Searched the web for {}", short(get("query"), 50)),
         "WebFetch" => format!("Read web page {}", short(get("url"), 50)),
         "Task" | "Agent" => format!("Helper: {}", short(get("description"), 50)),
-        _ => format!("Used {}", tool.trim_start_matches("mcp__")),
+        _ if tool.starts_with("mcp__") => "Used an outside service".to_string(),
+        _ => "Used another tool".to_string(),
     }
 }
 
@@ -1922,5 +1924,22 @@ mod tests {
         }
         t.live.clear();
         assert_eq!(t.doing(false), "Thinking…");
+    }
+}
+
+#[cfg(test)]
+mod step_words {
+    use super::describe;
+    use serde_json::json;
+
+    /// The owner (2026-11-28): "these steps make no sense to me, they need to be human readable".
+    #[test]
+    fn a_step_never_shows_code_or_inner_names() {
+        let bare = json!({"command": "cd ~/.cache/x && cat > /tmp/a.py <<'EOF'"});
+        assert_eq!(describe("Bash", &bare), "Ran a command on your PC");
+        let said = json!({"command": "cargo test", "description": "Run the tests"});
+        assert_eq!(describe("Bash", &said), "Run the tests");
+        assert_eq!(describe("mcp__claude_ai_Gmail__send_message", &json!({})), "Used an outside service");
+        assert_eq!(describe("ToolSearch", &json!({})), "Used another tool");
     }
 }
