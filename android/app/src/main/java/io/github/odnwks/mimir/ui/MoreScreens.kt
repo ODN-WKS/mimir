@@ -279,7 +279,7 @@ fun updateResultWords(r: UpdateResult): String = when (r) {
 fun AboutScreen(state: StationState, nav: Navigator) {
     Page("App updates", nav) {
         Panel(spacing = 4.dp) {
-            Text("$AI_NAME ${state.appVersion}", style = Type.Section, color = Palette.Text)
+            Text("$AI_NAME ${versionShown(state.appVersion)}", style = Type.Section, color = Palette.Text)
             Text(
                 if (state.paired && state.pcVersion.isNotEmpty()) "Your PC has $AI_NAME ${state.pcVersion}" else "The phone app for $AI_NAME on your PC",
                 style = Type.Small, color = Palette.TextDim,
@@ -327,7 +327,7 @@ fun HelpScreen(state: StationState, nav: Navigator) {
         CapsLabel("THIS APP")
         ListRow(LABS_TITLE, LABS_LINE, { nav.open(Screen.Labs) })
         ListRow(
-            "App updates", "$AI_NAME ${state.appVersion} \u00b7 " + if (state.appUpdate) "a new version is out" else "check for a new version",
+            "App updates", "$AI_NAME ${versionShown(state.appVersion)} \u00b7 " + if (state.appUpdate) "a new version is out" else "check for a new version",
             { nav.open(Screen.About) },
         )
         Text(FONT_CREDIT, style = Type.Small, color = Palette.TextDim, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))

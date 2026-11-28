@@ -14,6 +14,9 @@ val versionParts = Regex("""^(\d+)\.(\d+)(?:\.(\d+))?$""").find(versionText)?.gr
     ?: error("VERSION must look like 0.01, not \"$versionText\"")
 
 val buildTime: String = SimpleDateFormat("yyyy-MM-dd HH:mm").format(Date())
+// How many changes this build is past its released version (owner, 2026-11-28): the script that puts a build on a
+// phone between releases passes -PmimirChange=<number>; a release passes nothing, so it shows the version alone.
+val changeNumber: Int = (findProperty("mimirChange") as String?)?.toIntOrNull() ?: 0
 
 fun sha256Of(x: File): String = MessageDigest.getInstance("SHA-256").let { md ->
     x.inputStream().use { i -> val b = ByteArray(1 shl 20); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
@@ -69,6 +72,7 @@ android {
         versionName = versionText
         // When this build was made, for the developer log's header.
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+        buildConfigField("int", "CHANGE", "$changeNumber")
         // Every phone is 64-bit ARM; checks also run on the PC's x86_64 emulators. Dev and benchmark
         // builds add x86_64 below; the release builds keep ARM only (size).
         ndk { abiFilters += "arm64-v8a" }

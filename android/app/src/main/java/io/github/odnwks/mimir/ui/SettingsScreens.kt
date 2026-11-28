@@ -152,7 +152,7 @@ fun SettingsFooter(version: String) {
     ) {
         MimirEye(EyeMode.Normal, Modifier.size(width = 40.dp, height = 25.dp))
         Text(AI_NAME, style = Type.Body.copy(fontFamily = TitleFont, fontSize = 16.sp), color = Palette.Text)
-        Text("version $version", style = Type.Small, color = Palette.TextDim)
+        Text("version ${versionShown(version)}", style = Type.Small, color = Palette.TextDim)
     }
 }
 
