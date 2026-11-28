@@ -49,7 +49,8 @@ fun chipShort(word: String, max: Int = 10): String {
         if (next.length > max) break
         out = next
     }
-    return out.ifEmpty { w.take(max - 1) + "…" }
+    // "Auto, stronger" shortens to "Auto", never "Auto,".
+    return out.trimEnd(',', ';', ':').ifEmpty { w.take(max - 1) + "…" }
 }
 
 /**

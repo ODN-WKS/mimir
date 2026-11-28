@@ -86,6 +86,9 @@ fun Composer(
     needsWords: Boolean = false,
     /** The mic beside the words even when not listening: for a screen whose three dots are hidden (a Whisper in Chat). */
     mic: Boolean = false,
+    /** The skill picked for this box's next message; the bubble shows when [onSkill] is given (a tap on it). */
+    skill: io.github.odnwks.mimir.standalone.Skill? = null,
+    onSkill: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(24.dp)
     val sendable = value.isNotBlank() || (attach?.any == true && !needsWords)
@@ -131,6 +134,9 @@ fun Composer(
         ReplyRow(
             plus = { attach?.Button(attachSight) },
             chip = { if (optionsChip != null) OptionsChip(optionsChip, "Model and effort for this task: $optionsChip. Change", optionsShort, onClick = onOptions) },
+            skill = onSkill?.let { open -> { SkillChip(skill, open) } },
+            skillNeeds = if (onSkill != null) skillChipNeeds(skill) else 0,
+            chipNeeds = if (optionsChip != null) optionsChipNeeds(optionsChip, optionsShort) else 0,
             send = {
                 SendButton(sendable) {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
@@ -146,9 +152,10 @@ fun Composer(
 /**
  * The reply box's one row under the words (owner, 2026-11-25), the same on every screen: [plus]
  * on the left, [chip] in the centre, [send] on the right, close to the box's bottom edge.
- * [skill] (the Mímir chat's skill bubble) sits right beside [chip] while there is room for its
- * [skillNeeds] pixels and the [chipNeeds] that keep the chip's words; on a narrow phone or at large
- * text it takes its own line above, so [chip] loses nothing.
+ * [skill] (the skill bubble) sits on this row, right beside [chip]: [chip] steps down through
+ * its shorter forms first; when even the model alone ([chipNeeds] pixels) leaves less than the
+ * bubble's shortest words ([skillNeeds]), the bubble shows its icon. Without a chip it is alone in the centre. Only when
+ * that would leave the chip under 48 dp does the bubble go above.
  */
 @Composable
 fun ReplyRow(
@@ -164,21 +171,25 @@ fun ReplyRow(
         val left = plusM.first().measure(loose)
         val right = sendM.first().measure(loose)
         val room = (constraints.maxWidth - left.width - right.width).coerceAtLeast(0)
-        val gap = 6.dp.roundToPx()
-        val beside = room - gap - skillNeeds >= chipNeeds
-        val model = chipM.firstOrNull()?.measure(loose.copy(maxWidth = if (beside) room - gap - skillNeeds else room))
-        val bubble = skillM.first().measure(loose.copy(maxWidth = if (beside) room - gap - (model?.width ?: 0) else constraints.maxWidth))
-        val row = maxOf(40.dp.roundToPx(), left.height, right.height, model?.height ?: 0)
-        val top = if (beside) 0 else bubble.height
+        val gap = if (chipM.isEmpty()) 0 else 6.dp.roundToPx()
+        val icon = SKILL_ICON_SIZE.roundToPx()
+        // Only where one row cannot hold them (the app at its largest size on a narrow phone, with the mic):
+        // the chip would be too narrow to touch, so the bubble goes above it.
+        val above = chipM.isNotEmpty() && room - gap - icon < 48.dp.roundToPx()
+        val kept = if (room - gap - skillNeeds >= chipNeeds) skillNeeds else icon
+        val model = chipM.firstOrNull()?.measure(loose.copy(maxWidth = if (above) room else (room - gap - kept).coerceAtLeast(0)))
+        val bubble = skillM.first().measure(loose.copy(maxWidth = if (above) constraints.maxWidth else (room - gap - (model?.width ?: 0)).coerceAtLeast(0)))
+        val row = maxOf(40.dp.roundToPx(), left.height, right.height, model?.height ?: 0, if (above) 0 else bubble.height)
+        val top = if (above) bubble.height else 0
         layout(constraints.maxWidth, top + row) {
             fun mid(h: Int) = top + (row - h) / 2
             left.placeRelative(0, mid(left.height))
             right.placeRelative(constraints.maxWidth - right.width, mid(right.height))
-            val pair = (model?.width ?: 0) + if (beside) gap + bubble.width else 0
-            val x = left.width + (room - pair) / 2
+            val pair = (model?.width ?: 0) + if (above) 0 else gap + bubble.width
+            val x = left.width + ((room - pair) / 2).coerceAtLeast(0)
             model?.placeRelative(x, mid(model.height))
-            if (beside) bubble.placeRelative(x + pair - bubble.width, mid(bubble.height))
-            else bubble.placeRelative((constraints.maxWidth - bubble.width) / 2, 0)
+            if (above) bubble.placeRelative((constraints.maxWidth - bubble.width) / 2, 0)
+            else bubble.placeRelative(x + pair - bubble.width, mid(bubble.height))
         }
     } else Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).testTag(REPLY_ROW_TAG), verticalAlignment = Alignment.CenterVertically) {
         // 48 dp: the + is touched at 48 dp or more.
@@ -222,10 +233,10 @@ fun OptionsChip(words: String, description: String, shorter: List<String> = empt
     }
 }
 
-/** The least width at which [OptionsChip] still shows its shortest words that keep the effort (compact). */
+/** The least width at which [OptionsChip] shows whole words: its shortest form (the model alone), compact. */
 @Composable
 fun optionsChipNeeds(words: String, shorter: List<String>): Int {
-    val least = if (shorter.size > 1) shorter[shorter.size - 2] else words
+    val least = shorter.lastOrNull() ?: words
     val text = androidx.compose.ui.text.rememberTextMeasurer().measure(least, chipStyle(true), maxLines = 1).size.width
     return text + with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
 }
@@ -278,11 +289,14 @@ fun sendFromChat(
     text: String, state: StationState, station: Station, nav: Navigator, engine: io.github.odnwks.mimir.standalone.Engine? = null,
     pictures: List<io.github.odnwks.mimir.standalone.TurnPicture> = emptyList(), files: List<io.github.odnwks.mimir.standalone.TurnFile> = emptyList(),
     typed: Boolean = false,
+    skill: io.github.odnwks.mimir.standalone.Skill? = null,
 ): Boolean {
     val to = nav.composeTo
-    if (to.auto && state.paired && answerEveryday(text, state, station, nav, engine, typed)) return true
-    if (to.auto) { station.send(text, typed); return true }
-    val id = station.startTask(text.trim(), to.project.ifEmpty { state.newTaskProject }, to.whisper, to.plan, to.model.ifEmpty { null }, pictures, files, to.effort.ifEmpty { null }, typed)
+    // A picked skill goes to the PC with the words, so nothing is answered on the way there.
+    if (to.auto && skill == null && state.paired && answerEveryday(text, state, station, nav, engine, typed)) return true
+    val words = io.github.odnwks.mimir.standalone.Skill.withWords(if (skill == null) text else text.trim(), skill)
+    if (to.auto) { station.send(words, typed); return true }
+    val id = station.startTask(words.trim(), to.project.ifEmpty { state.newTaskProject }, to.whisper, to.plan, to.model.ifEmpty { null }, pictures, files, to.effort.ifEmpty { null }, typed)
     if (id.isEmpty()) return false
     nav.composeTo = ComposeTo()
     if (id == FakeStation.INCOGNITO) nav.open(Screen.IncognitoTask) else nav.open(Screen.Task(id))

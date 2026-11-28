@@ -140,10 +140,9 @@ fun PhoneChat(
     LaunchedEffect(whispersLeft, pcWhisper) { if (pcWhisper && whispersLeft != pcWhisperSince) pcWhisper = false }
     inWhisper[0] = s.whisper || pcWhisper
     // A picked skill belongs to the box it was picked at: another chat or a Whisper starts with none.
-    LaunchedEffect(s.chat.id, pcWhisper) {
-        val box = "${s.chat.id}:$pcWhisper"
-        if (nav.skillBox != box) { nav.skillBox = box; nav.skill = null }
-    }
+    val skillBox = "${s.chat.id}:$pcWhisper"
+    LaunchedEffect(skillBox) { if (nav.skillBox != skillBox) { nav.skillBox = skillBox; nav.skill = null } }
+    val skill = skillAt(nav, skillBox)
     // Each chat keeps its own box, held by the engine (outside this screen): Settings or History in between loses nothing.
     val drafts = engine.drafts
     var boxChat by remember { mutableStateOf<String?>(null) }
@@ -179,8 +178,8 @@ fun PhoneChat(
     val pcWhisperGo = { text: String, typed: Boolean ->
         if (text.isNotBlank()) {
             // The PC's Whisper takes words only, so a skill goes with them (nothing is kept on either side).
-            val words = io.github.odnwks.mimir.standalone.Skill.withWords(text, nav.skill)
-            if (pcStart?.invoke(words, typed) == true) { nav.skill = null; whisperDraft = ""; pcWhisper = false; nav.open(Screen.IncognitoTask) }
+            val words = io.github.odnwks.mimir.standalone.Skill.withWords(text, skillAt(nav, skillBox))
+            if (pcStart?.invoke(words, typed) == true) { skillSent(nav, skillBox); whisperDraft = ""; pcWhisper = false; nav.open(Screen.IncognitoTask) }
             else attachNote = WHISPER_COULD_NOT_START
         }
     }
@@ -200,7 +199,7 @@ fun PhoneChat(
             val held = picturesHeldNote(sight, pictures.size)
             if (held != null) attachNote = held
             // The box clears only when the message was taken; refused, it stays to try again.
-            else if (engine.ask(text, files.toList(), pictures.toList(), typed, saw = named[0], skill = nav.skill)) { nav.skill = null; draft = ""; files.clear(); pictures.clear(); markChatted() }
+            else if (engine.ask(text, files.toList(), pictures.toList(), typed, saw = named[0], skill = skillAt(nav, skillBox))) { skillSent(nav, skillBox); draft = ""; files.clear(); pictures.clear(); markChatted() }
         }
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -637,8 +636,8 @@ fun PhoneChat(
             attach = { if (!pcWhisper) attach.Button(sight, onModels = { nav.open(Screen.Models) }) },
             // At large text or on a narrow phone, with the mic beside Send, there is less room: shorter whole words, never cut off.
             chip = { OptionsChip(chosenWords, "Model and effort: $chosenWords. Change", shorter = shortWords) { nav.openSheet(io.github.odnwks.mimir.nav.Sheet.ChatModel) } },
-            skill = { SkillChip(nav.skill) { nav.openSheet(io.github.odnwks.mimir.nav.Sheet.ChatSkill) } },
-            skillNeeds = skillChipNeeds(nav.skill),
+            skill = { SkillChip(skill) { chooseSkill(nav, skillBox) } },
+            skillNeeds = skillChipNeeds(skill),
             chipNeeds = optionsChipNeeds(chosenWords, shortWords),
         )
         }

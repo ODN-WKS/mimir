@@ -114,7 +114,7 @@ fun ChatScreen(state: StationState, station: Station, nav: Navigator, initialDra
             }
             io.github.odnwks.mimir.nav.ChatAsk.CopyChat -> {
                 nav.chatAsk = null
-                val turns = state.chat.mapNotNull { e -> when (e) { is ChatEntry.Mine -> true to e.text; is ChatEntry.Reply -> false to markdownPlain(e.paragraphs.joinToString("\n\n")); else -> null } }
+                val turns = state.chat.mapNotNull { e -> when (e) { is ChatEntry.Mine -> true to io.github.odnwks.mimir.standalone.Skill.shown(e.text); is ChatEntry.Reply -> false to markdownPlain(e.paragraphs.joinToString("\n\n")); else -> null } }
                 clip.setText(androidx.compose.ui.text.AnnotatedString(chatAsPlainText(turns, "Mímir")))
             }
             else -> {}
@@ -192,7 +192,7 @@ LazyColumn(
                 )
                 when (entry) {
                     is ChatEntry.Mine -> OwnMessage(
-                        entry.text, itemModifier,
+                        io.github.odnwks.mimir.standalone.Skill.shown(entry.text), itemModifier,
                         bubble = if (entry.filing?.kind == FilingKind.Waiting) Palette.QueuedBubble else ChatLook.OwnBubble,
                         dashed = entry.filing?.kind == FilingKind.Waiting,
                         under = entry.filing?.let { f ->
@@ -311,8 +311,10 @@ LazyColumn(
         // in the row at large text, so it is in the three dots. Only the box rides the keyboard.
         val canOptions = station.canSetReplyOptions()
         val modelName = (state.models.claude + state.models.local).firstOrNull { it.id == to.model }?.name ?: state.models.usualName
+        val skill = skillAt(nav, "pc-chat")
         Composer(
             draft, { draft = it },
+            skill = skill, onSkill = { chooseSkill(nav, "pc-chat") },
             hint = when {
                 to.whisper -> "Whisper to your PC's model"
                 state.pcAway -> "Message Mímir (${state.waitsUntil})"
@@ -321,7 +323,7 @@ LazyColumn(
             label = "Message Mímir", voice = voice, micLabel = "Talk (voice typing): speak a message",
             // Pictures and files go with a task started here (To: a project or options); in Auto the PC files words only.
             attach = attach.takeIf { !to.auto && station.canAttachToTasks() }, needsWords = true,
-            onSend = { if (sendFromChat(draft, state, station, nav, engine, attach.pictures.toList(), attach.files.toList(), typed = true)) { draft = ""; attach.clear() } },
+            onSend = { if (sendFromChat(draft, state, station, nav, engine, attach.pictures.toList(), attach.files.toList(), typed = true, skill = skill)) { skillSent(nav, "pc-chat"); draft = ""; attach.clear() } },
             modifier = Modifier.imePadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
             optionsChip = if (state.paired) optionsWords(modelName, to.effort.ifEmpty { state.models.defaultEffort.orEmpty() }, withEffort = canOptions) else null,
             optionsShort = optionsShorter(modelName, to.effort.ifEmpty { state.models.defaultEffort.orEmpty() }, withEffort = canOptions),

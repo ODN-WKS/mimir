@@ -385,7 +385,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                             )
                         },
                     ) else AttachedAware(m.text) { shown, chips ->
-                      // A PC Whisper's skill rides in the words: the edit box gets the person's words, and the edit keeps the skill.
+                      // A message's skill rides in the words: the edit box gets the person's words, and the edit keeps the skill.
                       val (words, skill) = io.github.odnwks.mimir.standalone.Skill.split(shown)
                       if (shown.isNotBlank()) OwnMessage(
                         io.github.odnwks.mimir.standalone.Skill.shown(shown), id = "task-${task.id}-${m.id}", editText = words,
@@ -511,8 +511,11 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                     var sendingReply by remember { mutableStateOf(false) }
                     val canAttach = station.canAttachToTasks()
                     val canOptions = station.canSetReplyOptions()
+                    val skillBox = "task-${task.id}"
+                    val skill = skillAt(nav, skillBox)
                     Composer(
                         draft, { draft = it },
+                        skill = skill, onSkill = { chooseSkill(nav, skillBox) },
                         attach = attach.takeIf { canAttach },
                         // An old PC takes a model but no effort: the chip names the model only, the note says why.
                         optionsChip = optionsWords(task.model, task.effort, withEffort = canOptions),
@@ -532,9 +535,10 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                             // The pictures are saved off the main thread; the box keeps its content until they are.
                             if (!sendingReply) {
                                 sendingReply = true
-                                station.replyAsync(task.id, draft.trim(), attach.pictures.toList(), attach.files.toList(), typed = true) { taken ->
+                                val words = draft.trim()
+                                station.replyAsync(task.id, io.github.odnwks.mimir.standalone.Skill.withWords(words, skill), attach.pictures.toList(), attach.files.toList(), typed = words.isNotEmpty()) { taken ->
                                     sendingReply = false
-                                    if (taken) { draft = ""; attach.clear(); answeredQ = task.question?.itemId ?: answeredQ }
+                                    if (taken) { skillSent(nav, skillBox); draft = ""; attach.clear(); answeredQ = task.question?.itemId ?: answeredQ }
                                 }
                             }
                         },

@@ -123,8 +123,11 @@ fun ProjectScreen(name: String, state: StationState, station: Station, nav: Navi
         var starting by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         val canOptions = station.canSetReplyOptions()
         val modelName = (state.models.claude + state.models.local).firstOrNull { it.id == choice.model }?.name ?: state.models.usualName
+        val skillBox = "project-${p.name}"
+        val skill = skillAt(nav, skillBox)
         Composer(
             draft, { draft = it },
+            skill = skill, onSkill = { chooseSkill(nav, skillBox) },
             hint = if (state.pcAway) "Message Mímir (${state.waitsUntil})" else "New task in ${p.name}",
             label = "New task in ${p.name}", voice = voice, micLabel = "Talk (voice typing): speak a new task",
             onSend = {
@@ -132,7 +135,8 @@ fun ProjectScreen(name: String, state: StationState, station: Station, nav: Navi
                 if (!starting) {
                     starting = true
                     station.startTaskAsync(
-                        draft.trim(), p.name, incognito = false, model = choice.model.ifEmpty { null },
+                        // The person's words come first, so they name the task.
+                        io.github.odnwks.mimir.standalone.Skill.withWords(draft.trim(), skill), p.name, incognito = false, model = choice.model.ifEmpty { null },
                         pictures = attach.pictures.toList(), files = attach.files.toList(),
                         // An old PC takes no effort: none is sent (its note says so).
                         effort = choice.effort.ifEmpty { null }.takeIf { canOptions },
@@ -140,7 +144,7 @@ fun ProjectScreen(name: String, state: StationState, station: Station, nav: Navi
                     ) { id ->
                         starting = false
                         if (id.isEmpty()) problem = station.startProblem().ifEmpty { "The task couldn't start." } + " Your words are kept here."
-                        else { draft = ""; problem = ""; attach.clear(); nav.newTaskChoice = io.github.odnwks.mimir.nav.TaskChoice(); nav.open(Screen.Task(id)) }
+                        else { skillSent(nav, skillBox); draft = ""; problem = ""; attach.clear(); nav.newTaskChoice = io.github.odnwks.mimir.nav.TaskChoice(); nav.open(Screen.Task(id)) }
                     }
                 }
             },

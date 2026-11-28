@@ -280,7 +280,7 @@ class FakeStation(initial: StationState = ExampleData.awake()) : Station {
         if (pictures.isNotEmpty() || files.isNotEmpty() || effort != null) startedWith += listOf(text, pictures.size, files.map { it.name }, effort)
         startedOptions += model to effort
         val clean = text.trim().ifEmpty { "New task" }
-        val title = clean.split(' ').take(4).joinToString(" ").trimEnd('.', ',')
+        val title = clean.lineSequence().first().split(' ').take(4).joinToString(" ").trimEnd('.', ',')
         if (incognito) {
             flow.update { s ->
                 s.copy(

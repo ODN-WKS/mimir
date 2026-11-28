@@ -43,6 +43,21 @@ const val SKILL_FOOT = "No skill needed for weather, quick facts or general know
 
 private val chipWords get() = Type.Small.copy(fontWeight = FontWeight.Bold)
 
+/** The skill picked at [box]; another box starts with none. */
+fun skillAt(nav: io.github.odnwks.mimir.nav.Navigator, box: String): Skill? = nav.skill.takeIf { nav.skillBox == box }
+
+/** A tap on [box]'s bubble: the pick is this box's from here, and its sheet opens. */
+fun chooseSkill(nav: io.github.odnwks.mimir.nav.Navigator, box: String) {
+    if (nav.skillBox != box) { nav.skillBox = box; nav.skill = null }
+    nav.openSheet(io.github.odnwks.mimir.nav.Sheet.ChatSkill)
+}
+
+/** [box]'s message was taken: its pick is used up. */
+fun skillSent(nav: io.github.odnwks.mimir.nav.Navigator, box: String) { if (nav.skillBox == box) nav.skill = null }
+
+/** The bubble's width when there is only room for its icon. */
+val SKILL_ICON_SIZE = 40.dp
+
 /** The width the bubble needs for the skill's whole name (never shortened words that don't name it). */
 @Composable
 fun skillChipNeeds(skill: Skill?): Int {
@@ -50,7 +65,7 @@ fun skillChipNeeds(skill: Skill?): Int {
     return words + with(LocalDensity.current) { 18.dp.roundToPx() }
 }
 
-/** "Skill", or the picked skill's name, highlighted; the longest form that fits. */
+/** "Skill", or the picked skill's name, highlighted; the longest form that fits, else the skill's icon. */
 @Composable
 fun SkillChip(skill: Skill?, onClick: () -> Unit) {
     BoxWithConstraints {
@@ -58,18 +73,20 @@ fun SkillChip(skill: Skill?, onClick: () -> Unit) {
         val style = chipWords
         val padding = with(LocalDensity.current) { 18.dp.roundToPx() }
         val forms = if (skill == null) listOf("Skill") else listOf("Skill: ${skill.title}", skill.title)
-        val words = forms.firstOrNull { measurer.measure(it, style, maxLines = 1).size.width <= constraints.maxWidth - padding } ?: forms.last()
+        val words = forms.firstOrNull { measurer.measure(it, style, maxLines = 1).size.width <= constraints.maxWidth - padding }
         val shape = RoundedCornerShape(12.dp)
         Box(
             Modifier.testTag(SKILL_CHIP_TAG).heightIn(min = 40.dp).clip(shape).clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) { contentDescription = if (skill == null) "Skill: none. Choose" else "Skill: ${skill.title}. Change" },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                words, style = style, color = if (skill == null) Palette.Text else Palette.BlueText, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clip(shape).background(if (skill == null) Color.Transparent else Palette.BlueCard)
-                    .border(1.dp, if (skill == null) Palette.LineStrong else Palette.BlueBorder, shape).padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+            val look = Modifier.clip(shape).background(if (skill == null) Color.Transparent else Palette.BlueCard)
+                .border(1.dp, if (skill == null) Palette.LineStrong else Palette.BlueBorder, shape)
+            val tint = if (skill == null) Palette.Text else Palette.BlueText
+            if (words != null) Text(words, style = style, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = look.padding(horizontal = 8.dp, vertical = 4.dp))
+            else Box(Modifier.size(SKILL_ICON_SIZE), contentAlignment = Alignment.Center) {
+                Box(look.padding(5.dp)) { Icon(skillIcon(skill), null, tint = tint, modifier = Modifier.size(18.dp)) }
+            }
         }
     }
 }

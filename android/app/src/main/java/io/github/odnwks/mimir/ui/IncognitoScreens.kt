@@ -82,7 +82,7 @@ fun IncognitoTaskScreen(state: StationState, station: Station, nav: Navigator) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            MineBubble(task.prompt, bubble = WhisperTint.Bubble)
+            MineBubble(io.github.odnwks.mimir.standalone.Skill.shown(task.prompt), bubble = WhisperTint.Bubble)
             val ask = state.needsYou.firstOrNull { it.taskId == task.id && task.id.isNotEmpty() }
             if (ask != null) Panel(background = Palette.WhisperPanel, border = Palette.WhisperReplyLine, spacing = 10.dp) {
                 Text(task.asking ?: ask.text, style = Type.Label.copy(fontWeight = FontWeight.SemiBold), color = Palette.WhisperTitle)
