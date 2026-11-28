@@ -2,6 +2,9 @@
 
 Every Mímir version, newest first. Full notes for each are in `docs/release-notes/`.
 
+## 0.12
+The phone fixes of 28 November: new tasks always run in the project asked for, steps named in plain words, the link to the PC kept for 10 minutes after leaving the app, no box grabbing the cursor, a Full screen switch, and the Skill bubble in every reply box. See `docs/release-notes/0.12.md`.
+
 ## 0.11
 Everything fixed since 0.10, put together: a status card in the chat with no model used, a press-and-hold menu to move, fold, archive or delete on the phone, a Skill choice beside Model and Effort, typed "use opus 5.5 high", the PC's own model (or your API credits, if you allow it) taking over when online use runs out, Fresh start when a conversation runs long, honest answers from memory, look-ups from numbered sources, chats that keep answering after a quiet spell and never do a message twice, and one Back that works the same everywhere. See `docs/release-notes/0.11.md`.
 
