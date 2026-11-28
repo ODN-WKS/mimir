@@ -539,6 +539,9 @@ class LinkStation(
                 is Ev.TalkDone -> talking[ev.turnId]?.let { l -> after = { l.done(ev.turn, ev.err) } }
                 is Ev.ChatChanged -> after = { io.github.odnwks.mimir.standalone.Engine.made()?.chatChanged(ev.chat) }
                 is Ev.Truth -> if (ev.truth.newerThan(truth)) {
+                    // A project added or removed on the PC while connected: the list tasks are started by is read again.
+                    val before = truth?.projects?.map { it.path }?.toSet()
+                    if (ev.truth.projects.map { it.path }.toSet() != (before ?: projects.map { it.first }.toSet())) after = { refreshProjects() }
                     truth = ev.truth
                     level = ev.truth.pc.level
                 }
@@ -1091,7 +1094,22 @@ class LinkStation(
     }
 
     private fun pathOf(project: String): String? = synchronized(lock) {
+        // The screens also show the projects in the PC's truth, which can be newer than this phone's list.
         projects.firstOrNull { it.second == project || it.first == project }?.first
+            ?: truth?.projects?.firstOrNull { it.name == project || it.path == project }?.path
+    }
+
+    /** The project a new task goes in: the one asked for, never another one in its place; only a blank ask takes the first. */
+    private fun pathForNew(project: String): String? {
+        val path = if (project.isBlank()) synchronized(lock) { projects.firstOrNull()?.first } else pathOf(project)
+        LinkLog.i("new task: project asked \"$project\", ${if (path == null) "not found" else "found"}")
+        return path
+    }
+
+    /** Says [project] couldn't be found and reads the PC's list again. */
+    private fun notListed(project: String): String {
+        refreshProjects()
+        return if (project.isBlank()) "Pick a project first." else "$project isn't on this phone's project list yet. Try again in a moment."
     }
 
     override fun moveMessage(messageId: String, project: String) {
@@ -1100,7 +1118,7 @@ class LinkStation(
             is Filed.SameTask -> f.task
             else -> return
         }
-        val path = pathOf(project) ?: return
+        val path = pathOf(project) ?: return note(notListed(project))
         call(Wire.moveTask(task, path)) { ok, err ->
             if (err != null) return@call note(err)
             val newTask = ok as? String ?: return@call
@@ -1111,7 +1129,7 @@ class LinkStation(
 
     override fun fileInbox(messageId: String, project: String) {
         val f = synchronized(lock) { filed[messageId] } as? Filed.Inbox ?: return
-        val path = pathOf(project) ?: return
+        val path = pathOf(project) ?: return note(notListed(project))
         call(Wire.fileInbox(f.inboxId, path)) { ok, err ->
             if (err != null) return@call note(err)
             val g = Wire.filed(ok) ?: return@call
@@ -1385,12 +1403,12 @@ class LinkStation(
         // Nothing to do: no empty task is made on the PC.
         if (text.isBlank()) { startWhy = "Write what the task should do first."; return "" }
         if (incognito) {
-            val path = pathOf(project) ?: synchronized(lock) { projects.firstOrNull()?.first }
+            val path = pathForNew(project)
             val free = synchronized(lock) {
                 chosenModel.takeIf { it.startsWith("ollama:") } ?: pcModels?.freeModel ?: pcModels?.free?.firstOrNull()?.id
             }
             if (path == null || free == null) {
-                startWhy = if (free == null) "Whisper mode needs a model on your PC, and none is set up." else "Pick a project first."
+                startWhy = if (free == null) "Whisper mode needs a model on your PC, and none is set up." else notListed(project)
                 note(startWhy)
                 return ""
             }
@@ -1401,11 +1419,11 @@ class LinkStation(
             }
             return FakeStation.INCOGNITO
         }
-        val path = pathOf(project) ?: synchronized(lock) { projects.firstOrNull()?.first }
+        val path = pathForNew(project)
         // "Auto" picked for this task is a pick when the PC has its own default; the phone's usual "Auto" leaves it to the PC.
         val picked = model == "auto" && synchronized(lock) { !pcModels?.defaultModel.isNullOrEmpty() }
         val model = respectPower(model ?: synchronized(lock) { chosenModel }).takeIf { it != "auto" || picked }
-        if (path == null) { startWhy = "Pick a project first."; note(startWhy); return "" }
+        if (path == null) { startWhy = notListed(project); note(startWhy); return "" }
         // The screen opens on this name at once and becomes the real task when the PC answers.
         // The task is kept on this phone first: started while the PC is away, it waits and starts
         // once (the id is what the PC dedupes on, so a resend never makes a second task).

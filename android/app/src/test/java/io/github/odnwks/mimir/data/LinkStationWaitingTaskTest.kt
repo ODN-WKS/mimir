@@ -36,6 +36,7 @@ class LinkStationWaitingTaskTest {
         @Volatile var pcUp = false
         private val seq = AtomicLong(100)
         private val held = listOf("{\"Chat\"", "{\"Send\"", "{\"NewTask\"", "{\"NewIncognito\"")
+        @Volatile var listed = """{"path":"/p/garden","name":"Garden planner"}"""
         override fun start(key: ByteArray, relays: Boolean) = 1L
         override fun stop(handle: Long) {}
         override fun addHint(handle: Long, addr: String) {}
@@ -47,7 +48,11 @@ class LinkStationWaitingTaskTest {
             val id = ids.incrementAndGet()
             calls += id to json
             when {
-                json.startsWith("\"Projects\"") -> reply(id, """{"projects":[{"path":"/p/garden","name":"Garden planner"}],"last":null}""")
+                json.startsWith("\"Projects\"") -> reply(id, """{"projects":[$listed],"last":null}""")
+                json.startsWith("{\"NewProject\"") -> {
+                    listed += "," + """{"path":"/p/shed","name":"Shed"}"""
+                    reply(id, """{"path":"/p/shed","name":"Shed","made":true}""")
+                }
                 held.none { json.startsWith(it) } -> reply(id, "{}")
             }
             return id
@@ -245,8 +250,49 @@ class LinkStationWaitingTaskTest {
         vaultFile = File(tmp.root, "link.vault")
         val v = vault(); v.save(v.load().copy(pcId = "pc-1", pcName = "Test PC"))
         val st = LinkStation(vault(), "0.21", relays = false, hints = emptyList(), secure = { true }, api = link)
-        assertEquals("", st.startTask("words", "Nowhere", incognito = false))
+        assertEquals("", st.startTask("words", "", incognito = false))
         assertEquals("Pick a project first.", st.startProblem())
+        st.close()
+    }
+
+    private fun projectOf(json: String) = org.json.JSONObject(json).getJSONObject("NewTask").getString("project")
+
+    /** Bug found by the owner (2026-11-28): a project added while connected was on screen, and its task ran in the first project. */
+    @Test fun aProjectAddedOnThePcWhileConnectedGetsItsOwnTasks() {
+        val link = FakeLink(); val st = away(link)
+        link.ready()
+        assertTrue(until { link.callsOf("\"Projects\"").isNotEmpty() && st.state.value.projectChoices == listOf("Garden planner") })
+        val read = link.callsOf("\"Projects\"").size
+        link.events.add("""{"seq":900,"event":{"Truth":{"truth":{"run_id":"r1","rev":5,"projects":[{"path":"/p/garden","name":"Garden planner"},{"path":"/p/algiz","name":"AlgizOS"}]}}}}""")
+        assertTrue("the list is read again", until { link.callsOf("\"Projects\"").size > read })
+        st.startTask("for the new one", "AlgizOS", incognito = false)
+        assertTrue(until { newTaskCalls(link).size == 1 })
+        assertEquals("/p/algiz", projectOf(newTaskCalls(link).single().second))
+        st.close()
+    }
+
+    @Test fun aProjectThatIsNotFoundSendsNothingAndSaysSo() {
+        val link = FakeLink(); val st = away(link)
+        link.ready()
+        assertTrue(until { link.callsOf("\"Projects\"").isNotEmpty() })
+        assertEquals("", st.startTask("words", "Nowhere", incognito = false))
+        assertTrue(st.startProblem().startsWith("Nowhere isn't on this phone's project list"))
+        assertTrue(waitingIds().isEmpty())
+        Thread.sleep(300)
+        assertTrue(newTaskCalls(link).isEmpty())
+        st.close()
+    }
+
+    @Test fun aTaskStartedRightAfterMakingAProjectRunsInIt() {
+        val link = FakeLink(); val st = away(link)
+        link.ready()
+        assertTrue(until { link.callsOf("\"Projects\"").isNotEmpty() })
+        var made: String? = null
+        st.newProject("Shed") { name, _ -> made = name }
+        assertTrue(until { made == "Shed" })
+        st.startTask("paint it", "Shed", incognito = false)
+        assertTrue(until { newTaskCalls(link).size == 1 })
+        assertEquals("/p/shed", projectOf(newTaskCalls(link).single().second))
         st.close()
     }
 

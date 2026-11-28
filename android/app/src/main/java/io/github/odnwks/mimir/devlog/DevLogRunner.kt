@@ -25,8 +25,9 @@ object DevLogRunner {
     @Volatile private var process: Process? = null
     private var handlerSet = false
 
-    // PHD-07, PHW-13: developer log and "Include my normal chats" are OFF by default.
-    const val DEV_LOG_DEFAULT = false
+    // The log is ON while Mímir is in development (owner, 2026-11-28); set it back to OFF (PHD-07) before development ends.
+    // "Include my normal chats" stays OFF by default (PHW-13).
+    const val DEV_LOG_DEFAULT = true
     const val CHATS_DEFAULT = false
 
     fun enabled(context: Context): Boolean =
@@ -42,11 +43,31 @@ object DevLogRunner {
     fun setChats(context: Context, on: Boolean) {
         val app = context.applicationContext
         app.getSharedPreferences(PREFS, 0).edit().putBoolean(KEY_CHATS, on).apply()
-        if (!on) (log ?: folder(app)?.let { DevLog(it) })?.removeChatLines()
+        if (!on) {
+            (log ?: DevLog(folder(app))).removeChatLines()
+            // The copy for the PC may hold chat lines too.
+            deleteCopy(app)
+        }
     }
 
     // PHD-07: log stored in the app's private folder (not on external storage accessible by file managers).
     private fun folder(context: Context): File = File(context.applicationContext.filesDir, "devlog")
+
+    /** Where a copy goes for the PC to read over USB or wireless debugging (tools/phone-log.sh). */
+    private fun copyFolder(context: Context): File? = context.applicationContext.getExternalFilesDir("devlog")
+
+    private fun deleteCopy(context: Context) {
+        copyFolder(context)?.listFiles()?.forEach { if (it.isFile) it.delete() }
+    }
+
+    /** The "Copy the notes for your PC" button: replaces the last copy. Returns how many files were copied. */
+    fun copyForPc(context: Context): Int {
+        if (!enabled(context)) return 0
+        val to = copyFolder(context) ?: return 0
+        log?.flush()
+        deleteCopy(context)
+        return folder(context).listFiles()?.count { f -> f.isFile && runCatching { f.copyTo(File(to, f.name), overwrite = true) }.isSuccess } ?: 0
+    }
 
     private fun whisper(): Boolean = Engine.made()?.state?.value?.whisper == true
 
@@ -79,7 +100,8 @@ object DevLogRunner {
         if (on) start(app)
         else {
             stop()
-            folder(app)?.let { DevLog(it).clear() }
+            DevLog(folder(app)).clear()
+            deleteCopy(app)
         }
     }
 

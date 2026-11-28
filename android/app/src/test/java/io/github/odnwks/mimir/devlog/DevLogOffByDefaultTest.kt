@@ -1,19 +1,19 @@
 package io.github.odnwks.mimir.devlog
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * PHD-07, PHW-13: developer log and "Include my normal chats" are OFF by default
- * on a fresh install.
+ * The developer log is ON while Mímir is in development (owner, 2026-11-28; back to OFF, PHD-07,
+ * before it ends). "Include my normal chats" is OFF by default (PHW-13).
  */
 class DevLogOffByDefaultTest {
 
     @Test
-    fun `developer log preference is false by default`() {
-        // The constant that SharedPreferences uses as its default value must be false.
-        assertFalse(
-            "DEV_LOG_DEFAULT must be false (PHD-07)",
+    fun `developer log preference is on by default while in development`() {
+        assertTrue(
+            "DEV_LOG_DEFAULT must be true until development ends",
             DevLogRunner.DEV_LOG_DEFAULT,
         )
     }
