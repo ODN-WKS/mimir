@@ -184,22 +184,7 @@ fun StatusScreen(state: StationState, station: io.github.odnwks.mimir.data.Stati
                     DoingRow(t) { nav.open(Screen.Task(t.id), tap.last) }
                 }
             }
-            // Claude use this week, as one thin line; a tap opens Models. Whenever the PC has a reading,
-            // and while a paid Claude choice is on (then "—" until it is read).
-            if (state.paidOn != false || state.usage.percentText != "—") Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Models") { nav.open(Screen.Models, tap.last) }
-                    .semantics(mergeDescendants = true) {}
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                    Text("Online use this week", style = Type.Label, color = Palette.TextSoft)
-                    Text(listOf(state.usage.percentText, state.usage.resets).filter { it.isNotBlank() }.joinToString(" · "), style = Type.Small, color = Palette.TextDim)
-                }
-                Bar(state.usage.percent / 100f, 6.dp)
-                io.github.odnwks.mimir.data.Mapping.usageWhy(state.usage)?.let { Text(it, style = Type.Small, color = Palette.TextDim) }
-            }
-            // The PC's one switch, right under the use it's about (Models keeps a link here). It shows the
+            // The PC's one switch (Models keeps a link here). It shows the
             // PC's own setting; it can change while the PC is reached and has a model to carry on with.
             val hasModel = state.models.local.isNotEmpty()
             val canChange = on && hasModel

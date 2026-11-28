@@ -250,8 +250,6 @@ fun SideMenu(
                 // P17: every conversation, newest first; "N working" in green while something works.
                 item("recent") { MenuRow(MENU_RECENT, right = if (working > 0) "$working working" else "", rightColor = PcGreen) { go { nav.open(Screen.Recent) } } }
                 pcRow()
-                val left = usageLeftShort(state.usage)
-                if (state.paired && left != null) item("usage") { MenuRow(MENU_USAGE, right = left, dim = true, ellipsize = true, modifier = Modifier.testTag("menu-usage")) { go { nav.openFromMenu(Screen.Models) } } }
             }
             item("chats-head") {
                 Section(MENU_CHATS, if (shownChats.isEmpty()) "" else "${shownChats.size}", fold.chatsOpen, amber = false, fold::toggleChats)
@@ -312,10 +310,6 @@ fun SideMenu(
 
 /** The newest chats the menu lists; the rest are under "All chats". */
 const val MENU_CHATS_SHOWN = 8
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-/** The side menu's Claude use row: short, so it fits a narrow menu (the chat screen says "this week" in full). */
-const val MENU_USAGE = "Claude use left"
 
 @Composable
 private fun MenuRow(

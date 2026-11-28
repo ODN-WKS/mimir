@@ -357,7 +357,7 @@ private fun Pick(title: String, about: String?, on: Boolean, small: Boolean = fa
 /** Takes the copied text off the clipboard; true when it is done. */
 internal fun clearClipboard(ctx: Context): Boolean = runCatching {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
+    cm.clearPrimaryClip()
     true
 }.getOrDefault(false)
 

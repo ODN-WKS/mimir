@@ -40,7 +40,10 @@ object AlertRules {
     fun postFinished(c: AlertChoices, outside: Boolean): Boolean =
         if (outside) c.outside == OutsideMode.AlsoFinished else c.taskFinished
 
-    /** Whether the ongoing "Working on" note, and the link kept open for instant alerts, are on. */
+    /**
+     * Whether the ongoing "Working on" note, and the link kept open for instant alerts, are on while a task works.
+     * Off, a quiet note still keeps the link for 10 minutes after the app is left.
+     */
     fun showWorking(c: AlertChoices): Boolean = c.showWorking
 }
 

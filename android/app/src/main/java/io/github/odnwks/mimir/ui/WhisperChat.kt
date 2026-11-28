@@ -426,10 +426,7 @@ fun clipboardWipe(ctx: android.content.Context) = object : io.github.odnwks.mimi
     private val cm get() = ctx.getSystemService(android.content.ClipboardManager::class.java)
     override fun text(): String? = runCatching { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString() }.getOrNull()
     override fun clear() {
-        runCatching {
-            if (android.os.Build.VERSION.SDK_INT >= 28) cm?.clearPrimaryClip()
-            else cm?.setPrimaryClip(android.content.ClipData.newPlainText("", ""))
-        }
+        runCatching { cm?.clearPrimaryClip() }
     }
 }
 

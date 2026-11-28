@@ -78,7 +78,7 @@ fun ModelsScreen(state: StationState, station: Station, nav: Navigator, phone: P
         val subtitle = when {
             !state.paired -> "Not paired with your PC yet"
             state.models.power == Power.FreeOnly || state.paidOn == false -> "Using your PC's models only"
-            else -> "Online use this week: ${state.usage.percentText}"
+            else -> null
         }
         BackHeader("Who answers", nav::back, backLabel = "Back", subtitle = subtitle)
         ModelsSection(state, station, nav, phone, Modifier.weight(1f))
@@ -133,9 +133,9 @@ fun ModelsSection(state: StationState, station: Station, nav: Navigator, phone: 
             }
             if (power == Power.ClaudeOnly && m.local.isNotEmpty()) GroupNote("Not used for tasks: your PC is set to online only.")
             if (m.local.isNotEmpty() && power != Power.ClaudeOnly) {
-                // The switch itself sits under Claude use on Status, the use it's about.
+                // The switch itself sits on Status.
                 ListRow(
-                    FreeWhenOut.TITLE, (if (m.switchToFree) "On" else "Off") + " · it's under Online use on Status",
+                    FreeWhenOut.TITLE, (if (m.switchToFree) "On" else "Off") + " · it's on Status",
                     { nav.selectTab(io.github.odnwks.mimir.nav.Tab.Status) }, Modifier.padding(top = 4.dp),
                 )
                 Text(

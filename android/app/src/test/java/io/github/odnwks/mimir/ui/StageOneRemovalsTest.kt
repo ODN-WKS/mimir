@@ -42,17 +42,17 @@ class StageOneRemovalsTest {
     }
 
     @Test fun statusHasNoNoChecksYetAndNoClaudeUseWithoutAPaidChoice() {
-        // Without a paid choice, the line shows only when the PC has a reading (0.09 item 11).
+        // The weekly use line is gone (owner, 2026-11-28).
         start { it.copy(paidOn = false, usage = it.usage.copy(percentText = "—")) }
         nav.selectTab(Tab.Status); compose.waitForIdle()
         compose.onNodeWithText("No checks yet").assertDoesNotExist()
         compose.onNodeWithText("Online use this week").assertDoesNotExist()
     }
 
-    @Test fun claudeUseStillShowsWhenAPaidChoiceIsOn() {
+    @Test fun claudeUseIsGoneEvenWhenAPaidChoiceIsOn() {
         start { it.copy(paidOn = true) }
         nav.selectTab(Tab.Status); compose.waitForIdle()
-        compose.onNodeWithText("Online use this week").assertExists()
+        compose.onNodeWithText("Online use this week").assertDoesNotExist()
     }
 
     @Test fun notificationsSayInOneLineWhenNeedsYouReachesTheClosedApp() {

@@ -40,7 +40,7 @@ object AlertWords {
     const val UPDATES = "Updates to Mímir"
     const val UPDATES_NOTE = "Quiet. A new version is ready."
     const val WORKING = "Show \"Working\" while a task runs"
-    const val WORKING_NOTE = "Keeps alerts instant. Off, there is no ongoing note, and alerts can come a few minutes later."
+    const val WORKING_NOTE = "Keeps alerts instant while a task works. Off, alerts can come a few minutes later. For 10 minutes after you leave the app, a quiet note still keeps the link to your PC."
     const val SOUNDS = "Sounds and vibration for each kind: Android's settings"
 }
 

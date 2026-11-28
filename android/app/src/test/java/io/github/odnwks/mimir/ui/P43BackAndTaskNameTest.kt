@@ -84,9 +84,10 @@ class P43BackAndTaskNameTest {
 
     // A menu row is still a place of the menu's own: Back from it is the menu again.
     @Test fun backFromAMenuRowStillOpensTheMenu() {
+        station.set { it.copy(pcSessions = emptyList()) }
         start()
-        compose.menuRow(MENU_USAGE)
-        assertEquals(Screen.Models, nav.current)
+        compose.menuRow(MENU_PC)
+        assertEquals(Screen.PhonePc, nav.current)
         systemBack()
         assertEquals(listOf(Screen.Chat), nav.stack.map { it.screen })
         assertTrue(nav.menuOpen)

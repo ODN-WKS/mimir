@@ -104,7 +104,7 @@ class QChatLookTest {
         compose.waitForIdle()
         compose.openMenu()
         compose.onNodeWithContentDescription(MENU_SEARCH, substring = true).performTextReplacement("farmers"); compose.waitForIdle()
-        for (fixed in listOf(MENU_RECENT, "a chat that's never kept", MENU_USAGE)) assertEquals(fixed, 0, compose.onAllNodes(hasText(fixed)).fetchSemanticsNodes().size)
+        for (fixed in listOf(MENU_RECENT, "a chat that's never kept")) assertEquals(fixed, 0, compose.onAllNodes(hasText(fixed)).fetchSemanticsNodes().size)
         val found = compose.onNodeWithText("Saturday at eight.", substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("results above New chat", found.bottom <= compose.onNodeWithText(MENU_NEW_CHAT).fetchSemanticsNode().boundsInRoot.top)
     }

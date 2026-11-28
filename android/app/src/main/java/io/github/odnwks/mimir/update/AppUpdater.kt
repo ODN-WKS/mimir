@@ -62,7 +62,7 @@ object AppUpdater {
     fun mobileData(c: Context) = prefs(c).getBoolean("mobile", false)
     fun setMobileData(c: Context, on: Boolean) { prefs(c).edit().putBoolean("mobile", on).apply(); schedule(c) }
     fun lastCheck(c: Context) = prefs(c).getLong("last", 0L)
-    fun installAllowed(c: Context) = Build.VERSION.SDK_INT < 26 || c.packageManager.canRequestPackageInstalls()
+    fun installAllowed(c: Context) = c.packageManager.canRequestPackageInstalls()
     /** Android 12 and newer install later updates without asking again; older Android always shows its screen. */
     val silentLater: Boolean get() = Build.VERSION.SDK_INT >= 31
 

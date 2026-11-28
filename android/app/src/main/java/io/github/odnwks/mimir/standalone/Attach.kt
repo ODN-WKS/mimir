@@ -39,7 +39,7 @@ object Attach {
         val text = (0..(if (whole) 0 else 3)).firstNotNullOfOrNull { drop -> utf8(bytes, bytes.size - drop) }
             ?: return Result.No(Problem.NotText)
         if (text.any { it == '\u0000' }) return Result.No(Problem.NotText)
-        val clean = text.removePrefix("﻿").replace("\r\n", "\n")
+        val clean = text.removePrefix("\uFEFF").replace("\r\n", "\n")
         val cut = !whole || clean.length > MAX_CHARS
         return Result.Read(TurnFile(name, clean.take(MAX_CHARS).trimEnd(), cut))
     }

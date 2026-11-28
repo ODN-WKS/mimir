@@ -243,7 +243,7 @@ class NaturalReader(
                     }
                     if (session.get() == mine && state.get() != HANDED_OVER) { s.drain(); Log.i(TAG, "${voice.id}: read in ${SystemClock.elapsedRealtime() - asked} ms") }
                 } catch (e: Throwable) {
-                if (!survivable(e)) throw e
+                    if (!survivable(e)) throw e
                     Log.w(TAG, "playing stopped", e)
                 } finally {
                     s.stop()

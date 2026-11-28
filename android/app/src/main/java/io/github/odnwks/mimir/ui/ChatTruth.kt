@@ -47,6 +47,3 @@ fun whoNow(paired: Boolean, usePc: Boolean, phoneCan: Boolean, pcOnline: Boolean
     if (lastRan == "phone" && answeredAfterChoice) return WhoNow(true, lastNote?.takeIf { it.isNotBlank() } ?: "Your PC's model isn't running, so this phone answers until it starts")
     return WhoNow(false, null)
 }
-
-/** The side menu's right-hand word: the share left; null (no row) when there is no reading. */
-fun usageLeftShort(u: Usage): String? = if (u.percentText == "—") null else "${100 - u.percent}%"

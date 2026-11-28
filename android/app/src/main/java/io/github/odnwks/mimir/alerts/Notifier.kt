@@ -41,7 +41,6 @@ object Notifier {
     @Volatile var foreground = false
 
     fun channels(context: Context) {
-        if (Build.VERSION.SDK_INT < 26) return
         val m = context.getSystemService(NotificationManager::class.java)
         m.createNotificationChannel(
             NotificationChannel(NEEDS, "Needs you", NotificationManager.IMPORTANCE_HIGH)
@@ -197,11 +196,9 @@ object Notifier {
     fun clearFinished(context: Context, task: String? = null) {
         val nm = NotificationManagerCompat.from(context)
         if (task != null) return nm.cancel(finishedTag(task), 0)
-        if (Build.VERSION.SDK_INT >= 23) {
-            for (a in context.getSystemService(NotificationManager::class.java).activeNotifications) {
-                val tag = a.tag
-                if (tag != null && tag.startsWith("fin:")) nm.cancel(tag, a.id)
-            }
+        for (a in context.getSystemService(NotificationManager::class.java).activeNotifications) {
+            val tag = a.tag
+            if (tag != null && tag.startsWith("fin:")) nm.cancel(tag, a.id)
         }
     }
 
