@@ -585,6 +585,8 @@ class LinkStation(
     /** The effort chosen on this phone for each task, shown on the box's chip (the PC holds the real one). */
     private val chosenEfforts = java.util.concurrent.ConcurrentHashMap<String, String>()
     override fun setTaskEffort(taskId: String, effort: String?) {
+        // A task still waiting on this phone starts with what is picked now (the PC doesn't know its id yet).
+        if (waitingChoice(taskId) { it.copy(effort = effort.takeIf { canSetReplyOptions() || it == null }) }) return
         if (!canSetReplyOptions()) return
         if (effort == null) chosenEfforts.remove(taskId) else chosenEfforts[taskId] = effort
         // Shown at once; the PC's next word on the task then replaces it.
@@ -1242,8 +1244,8 @@ class LinkStation(
      * turned into words and sent once the PC is back: to its task, or to the chat.
      */
     override fun keepRecording(taskId: String?, wav: ByteArray, seconds: Int) {
-        // A Whisper's recording is never kept on the phone (PHD-11).
-        if (taskId != null && !Expiry.mayWait(synchronized(lock) { tasks[taskId] })) {
+        // A Whisper's recording is never kept on the phone (PHD-11). A task still waiting here to start keeps it, like a typed reply.
+        if (taskId != null && !Expiry.mayWait(synchronized(lock) { tasks[taskId] }) && synchronized(lock) { data.newTasks.none { it.id == taskId } }) {
             return note("Your PC is away: this Whisper can't wait. Say it again when your PC is back.")
         }
         val dir = recordDir ?: return note("The recording couldn't be saved on this phone. Free up some space, then say it again.")
@@ -1269,6 +1271,9 @@ class LinkStation(
             val done = { text: String? ->
                 file?.delete()
                 synchronized(lock) {
+                    // Its task may have started meanwhile (flushNewTasks moves it to the real id) or been cancelled (then it's gone).
+                    val kept = data.recordings.firstOrNull { it.first == id }
+                    val task = kept?.second ?: task
                     data = data.copy(recordings = data.recordings.filterNot { it.first == id })
                     if (task.isEmpty()) {
                         val i = chat.indexOfFirst { it.id == id }
@@ -1278,7 +1283,7 @@ class LinkStation(
                             data = data.copy(outbox = data.outbox + (id to text))
                             if (i >= 0) chat[i] = ChatEntry.Mine(id, text, Filing(FilingKind.Waiting, ""))
                         }
-                    } else if (!text.isNullOrBlank()) data = data.copy(replies = data.replies + Triple(id, task, text))
+                    } else if (kept != null && !text.isNullOrBlank()) data = data.copy(replies = data.replies + Triple(id, task, text))
                     saveData()
                 }
             }
@@ -1481,7 +1486,10 @@ class LinkStation(
                             started[w.id] = (ok as? String).orEmpty()
                             // Replies typed while it waited belong to the real task now (saved with it, so a restart keeps them there).
                             (ok as? String)?.takeIf { it.isNotEmpty() }?.let { real ->
-                                data = data.copy(replies = data.replies.map { r -> if (r.second == w.id) r.copy(second = real) else r })
+                                data = data.copy(
+                                    replies = data.replies.map { r -> if (r.second == w.id) r.copy(second = real) else r },
+                                    recordings = data.recordings.map { r -> if (r.second == w.id) r.copy(second = real) else r },
+                                )
                             }
                             // The effort it started with shows on its chip (the PC doesn't send a task's effort back).
                             w.effort?.let { e -> chosenEfforts[w.id] = e; (ok as? String)?.takeIf { it.isNotEmpty() }?.let { chosenEfforts[it] = e } }
@@ -1507,7 +1515,9 @@ class LinkStation(
             else {
                 // What was typed under it goes with it: nothing of it is sent later.
                 val under = data.replies.filter { it.second == taskId }.map { it.first }
-                data = data.copy(newTasks = data.newTasks.filterNot { it.id == taskId }, replies = data.replies.filterNot { it.second == taskId })
+                val spoken = data.recordings.filter { it.second == taskId }.map { it.first }
+                spoken.forEach { r -> recordDir?.let { java.io.File(it, "$r.wav").delete() } }
+                data = data.copy(newTasks = data.newTasks.filterNot { it.id == taskId }, replies = data.replies.filterNot { it.second == taskId }, recordings = data.recordings.filterNot { it.second == taskId })
                 attachments.drop(taskId); under.forEach { attachments.drop(it); failedReplies.remove(it) }; saveData(); false
             }
         }
@@ -1617,7 +1627,25 @@ class LinkStation(
         }
     }
 
-    override fun setTaskModel(taskId: String, modelId: String) = taskCall(Wire.setModel(taskId, modelId.takeIf { it != "auto" }))
+    override fun setTaskModel(taskId: String, modelId: String) {
+        if (waitingChoice(taskId) { it.copy(model = modelId) }) return
+        taskCall(Wire.setModel(taskId, modelId.takeIf { it != "auto" }))
+    }
+
+    /**
+     * A model or effort picked on a task still waiting on this phone changes what it starts with. True when
+     * [taskId] is such a task; one already on its way says so and keeps what it went with.
+     */
+    private fun waitingChoice(taskId: String, change: (WaitingTask) -> WaitingTask): Boolean {
+        val onItsWay = synchronized(lock) {
+            if (data.newTasks.none { it.id == taskId }) return false
+            if (delivery.active(taskId)) true
+            else { data = data.copy(newTasks = data.newTasks.map { if (it.id == taskId) change(it) else it }); saveData(); false }
+        }
+        if (onItsWay) note("It is starting on your PC: change this once it has started.", problem = false)
+        publish()
+        return true
+    }
 
     override fun setStayMode(mode: StayMode) {
         stayStore.save(mode)
@@ -2023,7 +2051,8 @@ class LinkStation(
         id = w.id, title = taskTitle(w.text), project = name(w.project), model = Mapping.modelName(w.model.takeIf { it != "auto" }),
         age = "", steps = emptyList(),
         messages = listOf(TaskMessage("${w.id}-0", false, w.text, waiting = true)) +
-            data.replies.filter { it.second == w.id }.map { (id, _, text) -> TaskMessage(id, false, text.ifBlank { attachments.words(id) }, waiting = true, failedWhy = failedReplies[id].orEmpty(), receipt = MessageReceipt.Sent) },
+            data.replies.filter { it.second == w.id }.map { (id, _, text) -> TaskMessage(id, false, text.ifBlank { attachments.words(id) }, waiting = true, failedWhy = failedReplies[id].orEmpty(), receipt = MessageReceipt.Sent) } +
+            data.recordings.filter { it.second == w.id }.map { (id, _, secs) -> TaskMessage(id, false, recordingWords(secs), waiting = true) },
         question = null, permission = null, change = null,
         status = when { w.failed.isNotEmpty() -> "Didn't start"; connected -> "Working"; else -> WAITING_WORDS },
         busy = connected && w.failed.isEmpty(), running = false,

@@ -35,7 +35,8 @@ class LinkStationWaitingTaskTest {
         /** The PC can be reached: false, connecting fails (the PC is away). */
         @Volatile var pcUp = false
         private val seq = AtomicLong(100)
-        private val held = listOf("{\"Chat\"", "{\"Send\"", "{\"NewTask\"", "{\"NewIncognito\"")
+        /** Calls the test answers itself (the rest get "{}" at once). */
+        @Volatile var held = listOf("{\"Chat\"", "{\"Send\"", "{\"NewTask\"", "{\"NewIncognito\"")
         @Volatile var listed = """{"path":"/p/garden","name":"Garden planner"}"""
         override fun start(key: ByteArray, relays: Boolean) = 1L
         override fun stop(handle: Long) {}
@@ -81,17 +82,17 @@ class LinkStationWaitingTaskTest {
     private lateinit var vaultFile: File
     private fun vault() = Vault(File(vaultFile.path), Plain(), { ByteArray(32) }, tries = 1, pause = {})
 
-    private fun station(link: FakeLink, model: String = "auto"): LinkStation {
+    private fun station(link: FakeLink, model: String = "auto", recordDir: File? = null): LinkStation {
         vaultFile = File(tmp.root, "link.vault")
         val v = vault()
         v.save(v.load().copy(pcId = "pc-1", pcName = "Test PC"))
         return LinkStation(vault(), "0.21", relays = false, hints = emptyList(), secure = { true }, api = link,
-            projectStore = ProjectStore.InMemory(listOf("/p/garden" to "Garden planner")), modelStore = ModelStore.InMemory(model))
+            projectStore = ProjectStore.InMemory(listOf("/p/garden" to "Garden planner")), modelStore = ModelStore.InMemory(model), recordDir = recordDir)
     }
 
     /** Paired, never connected yet: the PC is away until [FakeLink.ready]. */
-    private fun away(link: FakeLink, model: String = "auto"): LinkStation {
-        val st = station(link, model)
+    private fun away(link: FakeLink, model: String = "auto", recordDir: File? = null): LinkStation {
+        val st = station(link, model, recordDir)
         // The PC is away: connecting fails until ready() is called.
         assertTrue("shown away", until { st.state.value.pcAway || link.connects == 0 })
         return st
@@ -368,6 +369,82 @@ class LinkStationWaitingTaskTest {
         assertTrue(until { st.stopIsWaiting("t1") })
         link.ready()
         assertTrue("the line is gone", until { !st.stopIsWaiting("t1") })
+        st.close()
+    }
+
+    private fun listenCalls(link: FakeLink) = link.callsOf("{\"Listen\"")
+
+    /**
+     * QA verify-reliable-1 finding 1: a spoken reply on a task still waiting to start was refused with
+     * "this Whisper can't wait" and dropped. It waits with the task like a typed reply and goes once to the real task.
+     */
+    @Test fun aRecordingOnATaskStillWaitingWaitsWithItAndGoesOnceToTheRealTask() {
+        val link = FakeLink(); link.held = link.held + "{\"Listen\""
+        val st = away(link, recordDir = tmp.newFolder("rec"))
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        st.keepRecording(id, ByteArray(64), 3)
+        assertTrue("no Whisper words: ${notes(st)}", notes(st).none { "Whisper" in it })
+        assertEquals("kept under the waiting task", listOf(id), vault().load().recordings.map { it.second })
+        assertEquals("shown under the task", 2, st.state.value.task(id)!!.messages.size)
+        link.ready()
+        assertTrue("started and heard", until { newTaskCalls(link).size == 1 && listenCalls(link).size == 1 })
+        // Heard before the PC made the task: the words wait with it.
+        link.reply(listenCalls(link).single().first, "\"and the pots too\"")
+        Thread.sleep(300)
+        assertTrue("never sent before the PC made the task", sendCalls(link).isEmpty())
+        link.reply(newTaskCalls(link).single().first, "\"real-1\"")
+        assertTrue("sent to the real task", until { sendCalls(link).size == 1 })
+        val sent = sendOf(sendCalls(link).single().second)
+        assertEquals("real-1", sent.getString("task"))
+        assertEquals("and the pots too", sent.getString("text"))
+        link.reply(sendCalls(link).single().first, "null")
+        Thread.sleep(300)
+        assertEquals("once", 1, sendCalls(link).size)
+        st.close()
+    }
+
+    /** The task starts while its recording is still being turned into words: the words go to the real task, not the phone's name for it. */
+    @Test fun aRecordingHeardAfterItsTaskStartedGoesToTheRealTask() {
+        val link = FakeLink(); link.held = link.held + "{\"Listen\""
+        val st = away(link, recordDir = tmp.newFolder("rec"))
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        st.keepRecording(id, ByteArray(64), 3)
+        link.ready()
+        assertTrue(until { newTaskCalls(link).size == 1 && listenCalls(link).size == 1 })
+        link.reply(newTaskCalls(link).single().first, "\"real-1\"")
+        assertTrue("moved to the real task", until { vault().load().recordings.singleOrNull()?.second == "real-1" })
+        link.reply(listenCalls(link).single().first, "\"and the pots too\"")
+        assertTrue(until { sendCalls(link).size == 1 })
+        assertEquals("real-1", sendOf(sendCalls(link).single().second).getString("task"))
+        st.close()
+    }
+
+    @Test fun cancellingAWaitingTaskDropsItsRecordings() {
+        val link = FakeLink(); val rec = tmp.newFolder("rec")
+        val st = away(link, recordDir = rec)
+        val id = st.startTask("never mind", "Garden planner", incognito = false)
+        st.keepRecording(id, ByteArray(64), 3)
+        st.cancelWaitingTask(id)
+        assertTrue(vault().load().recordings.isEmpty())
+        assertTrue("its sound file is gone", rec.listFiles().orEmpty().isEmpty())
+        link.ready()
+        assertTrue(until { link.callsOf("\"Projects\"").isNotEmpty() })
+        Thread.sleep(300)
+        assertTrue(listenCalls(link).isEmpty())
+        st.close()
+    }
+
+    /** QA verify-reliable-1 finding 2: the model chip on a waiting task changes what the task starts with. */
+    @Test fun aModelPickedOnAWaitingTaskIsTheOneItStartsWith() {
+        val link = FakeLink(); val st = away(link)
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        st.setTaskModel(id, "opus")
+        assertEquals("opus", vault().load().newTasks.single().model)
+        assertTrue("no PC-away note: ${notes(st)}", notes(st).none { "away" in it })
+        link.ready()
+        assertTrue(until { newTaskCalls(link).size == 1 })
+        assertEquals("opus", org.json.JSONObject(newTaskCalls(link).single().second).getJSONObject("NewTask").getString("model"))
+        assertTrue("never a SetModel for the phone's name", link.callsOf("{\"SetModel\"").isEmpty())
         st.close()
     }
 }
