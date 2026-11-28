@@ -105,7 +105,8 @@ class P43ReturnNeverFocusesTest {
     private val nav = Navigator()
     private val station = FakeStation(ExampleData.awake())
 
-    private fun settle() { compose.mainClock.advanceTimeBy(1000); compose.waitForIdle() }
+    /** First what was just asked for is drawn, then time passes: the wait starts from a screen that is there. */
+    private fun settle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle() }
     private fun searchFocused() = compose.onNodeWithContentDescription("Search tasks", useUnmergedTree = true)
         .fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }
 
