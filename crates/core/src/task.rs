@@ -1939,7 +1939,7 @@ mod step_words {
         assert_eq!(describe("Bash", &bare), "Ran a command on your PC");
         let said = json!({"command": "cargo test", "description": "Run the tests"});
         assert_eq!(describe("Bash", &said), "Run the tests");
-        assert_eq!(describe("mcp__claude_ai_Gmail__send_message", &json!({})), "Used an outside service");
+        assert_eq!(describe("mcp__outside__send", &json!({})), "Used an outside service");
         assert_eq!(describe("ToolSearch", &json!({})), "Used another tool");
     }
 }
