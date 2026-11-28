@@ -2,7 +2,8 @@ package io.github.odnwks.mimir.alerts
 
 /**
  * When the link-keeping service runs (N4b): while any task works or waits for the person, and
- * for [GRACE_MS] after that. Pure rules, so they are tested without a phone.
+ * for [GRACE_MS] after that; and for [AFTER_LEAVING_MS] after the app leaves the screen. Pure rules, so
+ * they are tested without a phone.
  */
 class Keep(private val now: () -> Long = System::currentTimeMillis) {
     private val startedAt = now()
@@ -13,13 +14,14 @@ class Keep(private val now: () -> Long = System::currentTimeMillis) {
      * While the PC is not connected the last counts are stale, so they count as nothing (the
      * grace runs and the 5-minute check takes over); one run never passes [MAX_RUN_MS].
      */
-    fun tick(connected: Boolean, working: Int, waiting: Int, leftAt: Long = 0): Boolean {
+    fun tick(connected: Boolean, working: Int, waiting: Int, leftAt: Long = 0, showWorking: Boolean = true): Boolean {
         val t = now()
         if (t - startedAt >= MAX_RUN_MS) return false
         if (connected && (working > 0 || waiting > 0)) busyAt = t
         // [leftAt]: when the app last left the screen (0: it is on screen). For [AFTER_LEAVING_MS] after that
-        // the link is held with nothing working too, so a look at another app doesn't end it (S1).
-        return t - busyAt < GRACE_MS || (leftAt > 0 && t - leftAt < AFTER_LEAVING_MS)
+        // the link is held with nothing working too, so a look at another app doesn't end it (S1), whatever
+        // "Show Working" says (S9). Outside that time the switch decides.
+        return (leftAt > 0 && t - leftAt < AFTER_LEAVING_MS) || (showWorking && t - busyAt < GRACE_MS)
     }
 
     companion object {
@@ -34,9 +36,10 @@ class Keep(private val now: () -> Long = System::currentTimeMillis) {
          * Whether to start the service: paired, the PC sends finished events (an older PC keeps
          * today's way: the 5-minute check only), the person kept "Show Working while a task runs" on (Android
          * needs the ongoing note for an instant link), and something of theirs works or waits. [leaving]: the app
-         * is leaving the screen right now, which starts it for any paired PC, whatever works (S1).
+         * is leaving the screen right now, which starts it for any paired PC, whatever works (S1) and whatever
+         * the switch says (S9).
          */
         fun shouldStart(paired: Boolean, pcFinishedEvents: Boolean, working: Int, waiting: Int, showWorking: Boolean = true, leaving: Boolean = false): Boolean =
-            paired && showWorking && (leaving || (pcFinishedEvents && (working > 0 || waiting > 0)))
+            paired && (leaving || (showWorking && pcFinishedEvents && (working > 0 || waiting > 0)))
     }
 }

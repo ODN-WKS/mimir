@@ -206,6 +206,7 @@ class MainActivity : FragmentActivity() {
         Notifier.foreground = true
         Notifier.clearFinished(this)
         Notifier.refreshWorking(this)
+        if (!check) io.github.odnwks.mimir.alerts.LinkKeepService.backInFront(this)
         // Android cuts an app's network soon after it leaves the screen; back in front, the link
         // is told and tries again at once.
         Stations.current()?.networkChanged("app in front")

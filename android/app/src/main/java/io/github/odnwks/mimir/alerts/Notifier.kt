@@ -30,6 +30,7 @@ object Notifier {
     const val WORKING = "working"
     const val FINISHED = "finished"
     const val KEEP = "keep"
+    const val HOLD = "hold"
     const val CHECK_ID = 1
     const val KEEP_ID = 2
 
@@ -60,7 +61,16 @@ object Notifier {
         )
         m.createNotificationChannel(
             NotificationChannel(KEEP, "Staying connected to your PC", NotificationManager.IMPORTANCE_MIN)
-                .apply { description = "Shown while Mímir keeps in touch with your PC: for a task that is working or waiting for you, and for 10 minutes after you leave the app." },
+                .apply { description = "Shown while Mímir keeps in touch with your PC: for a task that is working or waiting for you." },
+        )
+        m.createNotificationChannel(
+            NotificationChannel(HOLD, "After you leave the app", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "A silent note while Mímir stays connected to your PC, for up to 10 minutes after you leave the app."
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+            },
         )
         m.createNotificationChannel(
             NotificationChannel(WORKING, "Working on it", NotificationManager.IMPORTANCE_LOW)
