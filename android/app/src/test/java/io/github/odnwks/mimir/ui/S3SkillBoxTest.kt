@@ -160,6 +160,83 @@ class S3SkillBoxTest {
         compose.onNodeWithText("Skill: Trace a claim", substring = true).assertExists()
     }
 
+    @Test fun theEffortWordGoesBeforeThePickedSkillsName() {
+        val words = "PC model · Thorough"
+        val short = listOf(words, "PC model")
+        compose.setContent {
+            CompositionLocalProvider(LocalReadAloud provides FakeReadAloud()) {
+                MimirTheme(reduceMotion = true) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(360.dp)) {
+                        MimirComposer(
+                            "", {}, false, false, rememberVoiceInput(FakeStation()), onSend = {}, onStop = {},
+                            attach = { RoundButton(Glyphs.Plus, "Attach", {}) },
+                            chip = { OptionsChip(words, "Model and effort: $words. Change", shorter = short) {} },
+                            skill = { SkillChip(Skill.Teach) {} },
+                            skillNeeds = skillChipNeeds(Skill.Teach),
+                            chipNeeds = optionsChipNeeds(words, short),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("PC model", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Teach me", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    private fun whisperTask(station: FakeStation): FakeStation = station.also {
+        it.set { s -> s.copy(incognito = io.github.odnwks.mimir.data.IncognitoTask("Tax letter", "General", "Qwen 3.6", "read it", "", "Play", id = "w1")) }
+    }
+
+    private fun rightOfCentreRow(sendLabel: String) {
+        val bubble = described("Skill:")
+        val send = described(sendLabel)
+        assertTrue("bubble on Send's row ($bubble, $send)", bubble.center.y > send.top && bubble.center.y < send.bottom)
+        assertTrue("bubble clear of Send", bubble.right <= send.left)
+    }
+
+    @Test fun theWhisperScreensReplySendsItsSkill() {
+        val st = whisperTask(FakeStation())
+        app(st, Screen.IncognitoTask)
+        pick(Skill.Teach)
+        compose.onNodeWithContentDescription("Reply to this Whisper task").performTextInput("explain it"); compose.waitForIdle()
+        rightOfCentreRow("Send reply")
+        compose.onNodeWithContentDescription("Send reply").performClick(); compose.waitForIdle()
+        assertEquals("explain it" to Skill.Teach, Skill.split(st.replied.last()))
+        compose.onNodeWithContentDescription("Skill: none. Choose").assertExists()
+    }
+
+    @Test fun aWhisperReplyNotTakenKeepsTheWordsAndTheSkill() {
+        val fake = whisperTask(FakeStation())
+        val refusing = object : Station by fake {
+            override fun reply(taskId: String, text: String, pictures: List<io.github.odnwks.mimir.standalone.TurnPicture>, files: List<io.github.odnwks.mimir.standalone.TurnFile>, typed: Boolean) = false
+        }
+        app(refusing, Screen.IncognitoTask)
+        pick(Skill.Teach)
+        compose.onNodeWithContentDescription("Reply to this Whisper task").performTextInput("explain it"); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Send reply").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("explain it").assertExists()
+        compose.onNodeWithContentDescription("Skill: Teach me. Change").assertExists()
+    }
+
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
+
+    @Test fun thePhoneModelsChatBoxSendsItsSkill() {
+        val engine = testEngine(tmp.newFolder(), ready = true)
+        val station = FakeStation(io.github.odnwks.mimir.data.LinkStation.empty("test").copy(paired = false))
+        compose.setContent { CompositionLocalProvider(LocalReadAloud provides FakeReadAloud(), LocalPhoneEngine provides engine) { MimirTheme(reduceMotion = true) { AppRoot(station, nav) } } }
+        compose.waitForIdle()
+        nav.open(Screen.Standalone); compose.waitForIdle()
+        pick(Skill.Teach)
+        compose.onNodeWithContentDescription("Message Mímir").performTextInput("explain it"); compose.waitForIdle()
+        rightOfCentreRow("Send")
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.waitUntil(5000) { !engine.state.value.writing }
+        compose.waitForIdle()
+        val mine = engine.state.value.chat.turns.first()
+        assertEquals("explain it" to Skill.Teach.id, mine.text to mine.skill)
+        compose.onNodeWithContentDescription("Skill: none. Choose").assertExists()
+    }
+
     @Test fun aShortenedModelNameDoesNotEndInAComma() = assertEquals("Auto", chipShort("Auto, stronger", 12))
 
     @Test fun aSkillWithNoWordsStillComesApart() {

@@ -216,21 +216,29 @@ fun StandaloneScreen(engine: Engine, nav: Navigator) {
         DeleteChatQuestion(asking, onCancel = { asking = null }) { c -> asking = null; deleted = engine.deleteChat(c.id) }
         ForgetDeletedChatsWhenLeaving(engine)
         if (s.supported && s.ready) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (model.thinking && s.model in s.have) ThinkToggle(s.think, engine::setThink)
-                NoKeyboardLearning(s.whisper) {
-                    MessageBox(draft, { draft = it }, "Message $AI_NAME", "Message $AI_NAME", Modifier.weight(1f), keyboardOptions = whisperKeyboard(s.whisper))
+            // The words, and under them one row as in every message box: the skill bubble in the centre, Send on the right.
+            val skillBox = "standalone-${s.chat.id}:${s.whisper}"
+            val skill = skillAt(nav, skillBox)
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (model.thinking && s.model in s.have) ThinkToggle(s.think, engine::setThink)
+                    NoKeyboardLearning(s.whisper) {
+                        MessageBox(draft, { draft = it }, "Message $AI_NAME", "Message $AI_NAME", Modifier.weight(1f), keyboardOptions = whisperKeyboard(s.whisper))
+                    }
                 }
-                if (s.writing) {
-                    StopControl(engine::stop, shape = StopShape.Round, size = SMALL_BUTTON, fill = Palette.RedBorder, description = "Stop the reply")
-                } else {
-                    val putKeyboardAway = rememberPutKeyboardAway()
-                    RoundButton(Glyphs.Send, "Send", { putKeyboardAway(); if (engine.send(draft, typed = true)) draft = "" }, filled = draft.isNotBlank())
-                }
+                val putKeyboardAway = rememberPutKeyboardAway()
+                ReplyRow(
+                    plus = {}, chip = {},
+                    skill = { SkillChip(skill) { chooseSkill(nav, skillBox) } },
+                    skillNeeds = skillChipNeeds(skill),
+                    send = {
+                        if (s.writing) {
+                            StopControl(engine::stop, shape = StopShape.Round, size = SMALL_BUTTON, fill = Palette.RedBorder, description = "Stop the reply")
+                        } else {
+                            RoundButton(Glyphs.Send, "Send", { putKeyboardAway(); if (engine.send(draft, typed = true, skill = skill)) { skillSent(nav, skillBox); draft = "" } }, filled = draft.isNotBlank())
+                        }
+                    },
+                )
             }
         }
     }

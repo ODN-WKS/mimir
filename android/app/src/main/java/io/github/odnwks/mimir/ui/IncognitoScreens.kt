@@ -107,17 +107,26 @@ fun IncognitoTaskScreen(state: StationState, station: Station, nav: Navigator) {
             }
         }
         Spacer(Modifier.fillMaxWidth().size(1.dp).background(Palette.WhisperBar))
-        Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MessageBox(draft, { draft = it }, "Reply to this Whisper task", "Reply", Modifier.weight(1f), background = Palette.WhisperPanel)
+        // The words, and under them one row as in every message box: the skill bubble in the centre, Send on the right.
+        val skillBox = "whisper-task-${task.id}"
+        val skill = skillAt(nav, skillBox)
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
+            MessageBox(draft, { draft = it }, "Reply to this Whisper task", "Reply", Modifier.fillMaxWidth(), background = Palette.WhisperPanel)
             val putKeyboardAway = rememberPutKeyboardAway()
-            if (task.id.isNotEmpty()) RoundButton(Glyphs.Send, "Send reply", {
-                putKeyboardAway()
-                if (draft.isNotBlank()) station.reply(task.id, draft, typed = true)
-                draft = ""
-            }, filled = draft.isNotBlank(), fill = Palette.WhisperButton, surface = Palette.Card)
+            ReplyRow(
+                plus = {}, chip = {},
+                skill = { SkillChip(skill) { chooseSkill(nav, skillBox) } },
+                skillNeeds = skillChipNeeds(skill),
+                send = {
+                    if (task.id.isNotEmpty()) RoundButton(Glyphs.Send, "Send reply", {
+                        putKeyboardAway()
+                        // A reply that was not taken (the PC is away) keeps its words and its skill.
+                        if (draft.isNotBlank() && station.reply(task.id, io.github.odnwks.mimir.standalone.Skill.withWords(draft.trim(), skill), typed = true)) {
+                            skillSent(nav, skillBox); draft = ""
+                        }
+                    }, filled = draft.isNotBlank(), fill = Palette.WhisperButton, surface = Palette.Card)
+                },
+            )
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
@@ -34,13 +35,13 @@ class MimirChipsTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val tmp = TemporaryFolder()
 
-    private fun show(ready: Boolean = true, paired: Boolean = false): Pair<Engine, Navigator> {
+    private fun show(ready: Boolean = true, paired: Boolean = false, probe: @androidx.compose.runtime.Composable () -> Unit = {}): Pair<Engine, Navigator> {
         val engine = testEngine(tmp.newFolder(), ready = ready)
         val nav = Navigator()
         val unpaired = if (paired) FakeStation().also { it.set { s -> s.copy(pcTalks = true, pc = s.pc.copy(name = "Your PC")) } }
             else FakeStation(LinkStation.empty("test").copy(paired = false))
         compose.setContent {
-            CompositionLocalProvider(LocalPhoneEngine provides engine) { MimirTheme { AppRoot(unpaired, nav) } }
+            CompositionLocalProvider(LocalPhoneEngine provides engine) { MimirTheme { probe(); AppRoot(unpaired, nav) } }
         }
         return engine to nav
     }
@@ -156,14 +157,37 @@ class MimirChipsTest {
         compose.onNodeWithContentDescription("Talk instead of typing").assertIsDisplayed()
     }
 
+    /**
+     * The owner's word of 2026-11-28 changed the rule: the Skill bubble is on this one row, to the right of the
+     * model button, so the button gives up its effort word when the two don't both fit. Still protected: the
+     * model's name stays in sight, nothing is cut, the effort word shows whenever it fits and is always spoken,
+     * and the bubble is described.
+     */
     private fun bothChipsShowWords(effort: Effort, paired: Boolean = false) {
-        val (engine, _) = show(paired = paired)
+        val full = androidx.compose.runtime.mutableStateOf("")
+        var fullNeeds = 0
+        val (engine, _) = show(paired = paired) { fullNeeds = optionsChipNeeds(full.value, emptyList()) }
         compose.runOnIdle { engine.setEffort(effort) }
         compose.waitForIdle()
-        val words = compose.onNodeWithContentDescription("Model and effort: ", substring = true).assertIsDisplayed()
-            .fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { t -> t.text }.orEmpty()
-        org.junit.Assert.assertTrue("the chip names a model before the effort (was '$words')", words.substringBefore(" · ").isNotBlank() && words.contains(" · "))
-        org.junit.Assert.assertTrue("the chip says the effort's word (was '$words')", words.endsWith(effort.words))
+        val chip = compose.onNodeWithContentDescription("Model and effort: ", substring = true).assertIsDisplayed().fetchSemanticsNode()
+        val words = chip.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { t -> t.text }.orEmpty()
+        val spoken = chip.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first()
+        val model = words.substringBefore(" · ")
+        org.junit.Assert.assertTrue("the chip names a model (was '$words')", model.isNotBlank() && model != effort.words)
+        org.junit.Assert.assertTrue("the effort is spoken ($spoken)", spoken.endsWith("${effort.words}. Change"))
+        assertNothingCut(compose, compose.onNodeWithContentDescription("Model and effort: ", substring = true, useUnmergedTree = true).fetchSemanticsNode())
+        compose.onNodeWithContentDescription("Skill: none. Choose").assertIsDisplayed()
+        if (words.contains(" · ")) org.junit.Assert.assertTrue("the chip says the effort's word (was '$words')", words.endsWith(effort.words))
+        else {
+            compose.runOnIdle { full.value = "$model · ${effort.words}" }
+            compose.waitForIdle()
+            val dp = compose.density.density
+            val row = compose.onNodeWithTag(REPLY_ROW_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val mic = compose.onNodeWithContentDescription("Talk instead of typing").fetchSemanticsNode().boundsInRoot
+            val bubble = compose.onNodeWithTag(SKILL_CHIP_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val left = mic.left - row.left - 48 * dp - 6 * dp - bubble.width
+            org.junit.Assert.assertTrue("the effort word fits ($fullNeeds px in $left) but is not shown", fullNeeds > left)
+        }
         compose.onRoot().captureRoboImage("${System.getProperty("roborazzi.outputDir")}/mimir_chips_${effort.words}_${paired}.png")
     }
 
