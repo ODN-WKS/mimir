@@ -59,8 +59,8 @@ object Notifier {
                 .apply { description = "A quiet note when a task has finished." },
         )
         m.createNotificationChannel(
-            NotificationChannel(KEEP, "Following your tasks", NotificationManager.IMPORTANCE_MIN)
-                .apply { description = "Shown while Mímir keeps in touch with your PC for a task that is working or waiting for you." },
+            NotificationChannel(KEEP, "Staying connected to your PC", NotificationManager.IMPORTANCE_MIN)
+                .apply { description = "Shown while Mímir keeps in touch with your PC: for a task that is working or waiting for you, and for 10 minutes after you leave the app." },
         )
         m.createNotificationChannel(
             NotificationChannel(WORKING, "Working on it", NotificationManager.IMPORTANCE_LOW)

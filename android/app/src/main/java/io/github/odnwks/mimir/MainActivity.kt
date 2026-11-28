@@ -252,8 +252,8 @@ class MainActivity : FragmentActivity() {
         io.github.odnwks.mimir.data.NetUse.sample()
         Notifier.foreground = false
         Notifier.refreshWorking(this)
-        // Work still going or waiting: keep the link as the app leaves.
-        io.github.odnwks.mimir.alerts.LinkKeepService.maybeStart(this)
+        // The link is kept as the app leaves: while work goes on or waits, and for a while in any case.
+        if (!isChangingConfigurations) io.github.odnwks.mimir.alerts.LinkKeepService.maybeStart(this, leaving = true)
         io.github.odnwks.mimir.audio.Voices.made()?.offScreen()
         // "End Whispers when I leave the app" (Settings › Privacy check): an open Whisper is forgotten.
         io.github.odnwks.mimir.standalone.Engine.made()?.appLeft(

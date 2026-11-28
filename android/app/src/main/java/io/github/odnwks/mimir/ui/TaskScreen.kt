@@ -13,6 +13,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -145,32 +147,63 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
     val reduce = LocalReduceMotion.current
     val keyboard = WindowInsets.isImeVisible
     val focus = LocalFocusManager.current
-    // N3: the view follows the newest line only while the person is at the bottom (as chat apps do);
-    // reading above it, new lines wait behind a "New lines" chip.
+    // The conversation rests on its end, all the way down, until the person swipes up to read (owner,
+    // 2026-11-28); new lines then wait behind a "New lines" chip, and swiped back to the end it follows again.
     var atBottom by remember(task.id) { mutableStateOf(true) }
     var unseen by remember(task.id) { mutableStateOf(false) }
     val atBottomPx = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.roundToPx() }
+    // Only the person takes the view off the end: a finger on it, or a step back up (a wheel, a screen
+    // reader). The view's own moves to the end never do, wherever the end has got to when they stop.
+    val byHand = remember(task.id) { booleanArrayOf(false) }
+    LaunchedEffect(scroll) {
+        var from = 0
+        scroll.interactionSource.interactions.collect {
+            when (it) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> { byHand[0] = true; from = scroll.value }
+                // A finger that moved nothing (a conversation that fits the screen) took nothing off the end.
+                is androidx.compose.foundation.interaction.DragInteraction.Stop, is androidx.compose.foundation.interaction.DragInteraction.Cancel ->
+                    if (scroll.value == from && !scroll.isScrollInProgress) byHand[0] = false
+            }
+        }
+    }
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
-            if (!moving) { atBottom = scroll.value >= scroll.maxValue - atBottomPx; if (atBottom) unseen = false }
+            if (!moving) {
+                atBottom = restsOnEnd(atBottom, scroll.value >= scroll.maxValue - atBottomPx, byHand[0] || scroll.lastScrolledBackward)
+                if (atBottom) unseen = false
+                byHand[0] = false
+            }
         }
     }
-    // The space above the reply box getting smaller (the keyboard still sliding, something docking
-    // there) must not leave the end half out of sight: at the bottom, it stays at the bottom.
+    // Whatever moves the end (a new line, the thinking dots, the steps, the keyboard sliding, something
+    // docking above the reply box): resting on the end, the view stays on it.
     LaunchedEffect(scroll, task.id) {
-        var before = 0
-        snapshotFlow { scroll.viewportSize }.collect { size ->
-            if (size < before && atBottom) scroll.scrollTo(scroll.maxValue)
-            before = size
+        var view = 0
+        var opened = false
+        snapshotFlow { scroll.maxValue to scroll.viewportSize }.collectLatest { (end, size) ->
+            if (end == Int.MAX_VALUE) return@collectLatest // not laid out yet
+            val slid = size != view
+            view = size
+            if (!atBottom) return@collectLatest
+            // Opening lands on the end at once; the keyboard's slide is followed frame by frame; a new line glides in.
+            val glide = opened && !slid && !reduce
+            opened = true
+            scroll.toEnd(glide)
         }
     }
+    // The keyboard brings the view back only as it opens: while it stays up, a person who swiped up to read
+    // is left there as the answer grows.
+    val keyboardWas = remember(task.id) { booleanArrayOf(false) }
     LaunchedEffect(task.messages.size, task.messages.lastOrNull()?.text?.length, task.question?.itemId, keyboard) {
-        // Wait for the new part to be laid out, so the end is where it really is.
-        androidx.compose.runtime.withFrameNanos { }
-        androidx.compose.runtime.withFrameNanos { }
-        if (followsBottom(atBottom, task.messages.lastOrNull()?.fromClaude == false, keyboard)) {
-            if (reduce) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+        val opening = keyboard && !keyboardWas[0]
+        keyboardWas[0] = keyboard
+        if (followsBottom(atBottom, task.messages.lastOrNull()?.fromClaude == false, opening)) {
+            // The person's own message and the keyboard opening bring the view back to the end.
             atBottom = true; unseen = false
+            // Wait for the new part to be laid out, so the end is where it really is.
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            scroll.toEnd(glide = !reduce)
         } else unseen = true
     }
     // A newly asked Status card is brought into view, once.
@@ -396,7 +429,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
 
             if (unseen) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val toEnd = androidx.compose.runtime.rememberCoroutineScope()
-                QuietButton("New lines ↓", "Go to the newest lines") { toEnd.launch { scroll.animateScrollTo(scroll.maxValue); atBottom = true; unseen = false } }
+                QuietButton("New lines ↓", "Go to the newest lines") { toEnd.launch { atBottom = true; unseen = false; scroll.toEnd(glide = !reduce) } }
             }
             // After an answer, its receipt shows for 4 s in the dock's place, then the next ask (or nothing).
             var receipt by remember(task.id) { mutableStateOf<String?>(null) }
@@ -669,6 +702,19 @@ fun MissingScreen(text: String, nav: Navigator) {
         BackHeader(text, nav::back)
         Box(Modifier.weight(1f))
     }
+}
+
+/**
+ * Whether the conversation still rests on its end once a move stops. At the end it does. Away from it, only
+ * the person's own move (a finger, a step back up) takes it off: the view's own move that stops short,
+ * because the end moved on meanwhile, does not.
+ */
+internal fun restsOnEnd(rested: Boolean, atEnd: Boolean, byPerson: Boolean): Boolean = atEnd || (rested && !byPerson)
+
+/** The view's own move to the end. A finger on the conversation wins: the move gives way to it. */
+private suspend fun androidx.compose.foundation.ScrollState.toEnd(glide: Boolean) {
+    try { if (glide) animateScrollTo(maxValue) else scrollTo(maxValue) }
+    catch (e: kotlinx.coroutines.CancellationException) { kotlin.coroutines.coroutineContext.ensureActive() }
 }
 
 /** N3: whether a new line pulls the view down: at the bottom already, the person's own message, or the keyboard opening. */

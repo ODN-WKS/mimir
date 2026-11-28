@@ -136,6 +136,8 @@ class LinkStation(
     private var pairing: PairProgress = if (data.pcId != null) PairProgress.Paired else PairProgress.Idle
     private var pairWords: List<String> = emptyList()
     private val tasks = LinkedHashMap<String, LinkTask>()
+    /** The tasks the PC has sent since it began sending everything again; null once that picture is whole. Under [lock]. */
+    private var resent: HashSet<String>? = null
     private val entries = HashMap<String, MutableList<LEntry>>()
     /** Each task's small print (P11), by entry position; shorter when the last entries have none. */
     private val metas = HashMap<String, List<LMeta>>()
@@ -289,6 +291,8 @@ class LinkStation(
     fun networkChanged(why: String) {
         if (!withLink(false) { h -> LinkLog.i("network changed ($why)"); api.networkChanged(h); true }) return
         synchronized(lock) { reconnect.soon() }
+        // The loop is woken, so a link that went away off screen is tried now, not up to 5 s later (S1).
+        wakeLoop()
         // A chat answer on its way may have lost words: it's asked for at once (once connected).
         talkers().forEach { it.nudge() }
         publish()
@@ -456,8 +460,14 @@ class LinkStation(
                 }
                 // The PC sends everything again, its problems that still stand among it: one
                 // that's gone is no longer shown.
-                is Ev.Snapshot -> { tasks.clear(); entries.clear(); live.clear(); liveAt.clear(); newsAt.clear(); gotItAt.clear(); headerAt.clear(); turnClock.clear(); problem = null; io.github.odnwks.mimir.alerts.OutsideTasks.newConnection() }
-                Ev.Ready -> after = {
+                // What is on screen stays until the new picture is whole (S1): a task open on the phone is
+                // never taken away and brought back by a reconnect. Each task comes again with all its
+                // messages, replacing what was kept; the ones that don't come again go at Ready.
+                is Ev.Snapshot -> { resent = HashSet(); newsAt.clear(); gotItAt.clear(); headerAt.clear(); turnClock.clear(); problem = null; io.github.odnwks.mimir.alerts.OutsideTasks.newConnection() }
+                Ev.Ready -> { resent?.let { came ->
+                    tasks.keys.retainAll(came); entries.keys.retainAll(came); metas.keys.retainAll(came); live.keys.retainAll(came); liveAt.keys.retainAll(came)
+                    resent = null
+                }; after = {
                     talkers().forEach { it.back() }
                     refreshProjects {
                         expireOld()
@@ -477,9 +487,10 @@ class LinkStation(
                     // waited for an answer (no PC, no model here) is answered by the PC now.
                     if (Wire.TALK in pcFeatures || Wire.CHAT_SYNC in pcFeatures) io.github.odnwks.mimir.standalone.Engine.made()?.linkUp()
                     sendGroundRules()
-                }
+                } }
                 is Ev.TaskHeader -> {
                     tasks[ev.task.id] = ev.task
+                    resent?.add(ev.task.id)
                     newsAt[ev.task.id] = System.currentTimeMillis()
                     headerAt[ev.task.id] = newsAt[ev.task.id]!!
                     turnClock.header(ev.task.id, Mapping.working(ev.task), ev.task.turnUnix, newsAt[ev.task.id]!!)
