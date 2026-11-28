@@ -287,7 +287,7 @@ fun KeyboardAutoSetting() {
     }
 }
 
-/** The switch "Full screen" (off unless chosen): Android's top bar and bottom buttons are hidden while Mímir is open. */
+/** The switch "Full screen" (off unless chosen): Android's top bar is hidden while Mímir is open; the bottom buttons stay. */
 @Composable
 fun FullScreenSetting() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -297,7 +297,7 @@ fun FullScreenSetting() {
         SwitchRow(on, { on = it; prefs.edit().putBoolean(FULL_SCREEN, it).apply() }, Modifier.heightIn(min = 56.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Full screen", style = Type.BodyTight, color = Palette.Text)
-                Text("Hides the phone's top bar and buttons while $AI_NAME is open. Swipe from the top edge to see them.".forDevice(), style = Type.Small, color = Palette.TextDim)
+                Text("Hides the phone's top bar while $AI_NAME is open. Swipe down from the top edge to see it.".forDevice(), style = Type.Small, color = Palette.TextDim)
             }
         }
     }

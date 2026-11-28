@@ -44,16 +44,21 @@ const val FULL_SCREEN = "full_screen"
 
 fun fullScreenOn(ctx: Context): Boolean = ctx.getSharedPreferences(PHONE_CHAT_PREFS, 0).getBoolean(FULL_SCREEN, false)
 
-/** What full screen does to Android's top bar and bottom buttons. */
+/**
+ * What full screen does to Android's top bar and bottom buttons. Only the top bar is hidden: with the
+ * bottom one hidden too, every back swipe or back press first brought both back down for a moment
+ * (owner, 2026-11-28, on the S25: "the phone's status bar drops down ... every time").
+ */
 internal interface SystemBars {
-    /** A swipe from an edge shows them for a moment, then they hide again. */
+    /** A swipe from the top edge shows the top bar for a moment, then it hides again. */
     fun showOnlyOnSwipe()
-    fun hide()
+    fun hideTop()
+    fun showBottom()
     fun show()
 }
 
 internal fun applyFullScreen(on: Boolean, bars: SystemBars) {
-    if (on) { bars.showOnlyOnSwipe(); bars.hide() } else bars.show()
+    if (on) { bars.showOnlyOnSwipe(); bars.showBottom(); bars.hideTop() } else bars.show()
 }
 
 /** The window as the setting says now. Safe to call again and again (every time the window gets focus back). */
@@ -62,7 +67,8 @@ fun Activity.applyFullScreen() {
     val c = WindowCompat.getInsetsController(window, window.decorView)
     applyFullScreen(on, object : SystemBars {
         override fun showOnlyOnSwipe() { c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
-        override fun hide() = c.hide(WindowInsetsCompat.Type.systemBars())
+        override fun hideTop() = c.hide(WindowInsetsCompat.Type.statusBars())
+        override fun showBottom() = c.show(WindowInsetsCompat.Type.navigationBars())
         override fun show() = c.show(WindowInsetsCompat.Type.systemBars())
     })
 }

@@ -105,12 +105,13 @@ class FullScreenTest {
     private class Bars : SystemBars {
         val done = mutableListOf<String>()
         override fun showOnlyOnSwipe() { done += "swipe" }
-        override fun hide() { done += "hide" }
+        override fun hideTop() { done += "hideTop" }
+        override fun showBottom() { done += "showBottom" }
         override fun show() { done += "show" }
     }
 
     @Test fun onHidesTheBarsAndOffShowsThem() {
-        assertEquals(listOf("swipe", "hide"), Bars().also { applyFullScreen(true, it) }.done)
+        assertEquals(listOf("swipe", "showBottom", "hideTop"), Bars().also { applyFullScreen(true, it) }.done)
         assertEquals(listOf("show"), Bars().also { applyFullScreen(false, it) }.done)
     }
 
@@ -127,6 +128,11 @@ class FullScreenTest {
         return ViewCompat.getRootWindowInsets(a.window.decorView)!!.isVisible(WindowInsetsCompat.Type.statusBars())
     }
 
+    private fun bottomShown(a: android.app.Activity): Boolean {
+        idle()
+        return ViewCompat.getRootWindowInsets(a.window.decorView)!!.isVisible(WindowInsetsCompat.Type.navigationBars())
+    }
+
     @Test fun onTheRealWindowTheSwitchHidesTheBarsAndOffShowsThem() {
         val started = mainActivity()
         val a = started.get()
@@ -134,6 +140,7 @@ class FullScreenTest {
         prefs.edit().putBoolean(FULL_SCREEN, true).commit()
         a.applyFullScreen()
         assertTrue("hidden with the switch on", !barsShown(a))
+        assertTrue("the bottom bar stays, so a back swipe does not bring the top bar down", bottomShown(a))
         prefs.edit().putBoolean(FULL_SCREEN, false).commit()
         a.applyFullScreen()
         assertTrue("shown again with the switch off", barsShown(a))
