@@ -45,6 +45,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -221,7 +222,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
             // The top is one small line (owner, 2026-11-27): the state at the very left, the mode, the project,
             // a small Stop while it works, and the three dots. Back is the phone's own; Find is in the menu.
             Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp + LocalTopStrip.current.start, end = 4.dp + LocalTopStrip.current.end),
+                Modifier.testTag(TASK_TOP_ROW).fillMaxWidth().padding(start = 12.dp + LocalTopStrip.current.start, end = 4.dp + LocalTopStrip.current.end),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 var more by rememberSaveable(task.id) { mutableStateOf(false) }
@@ -805,6 +806,8 @@ private fun ElsewhereNote(modifier: Modifier) {
         LinkText("Open on claude.ai", { runCatching { uri.openUri("https://claude.ai/code") } }, bold = true)
     }
 }
+
+internal const val TASK_TOP_ROW = "task-top-row"
 
 /**
  * The task top's line: state, mode, project, then what it's doing. The state and mode tags are measured

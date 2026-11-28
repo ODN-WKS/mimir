@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Rect
 import android.os.Build
-import android.view.WindowManager
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -31,6 +30,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,13 +59,6 @@ internal fun applyFullScreen(on: Boolean, bars: SystemBars) {
 /** The window as the setting says now. Safe to call again and again (every time the window gets focus back). */
 fun Activity.applyFullScreen() {
     val on = fullScreenOn(this)
-    // Hidden bars leave the strip beside the camera to the app only if the window may go there.
-    if (Build.VERSION.SDK_INT >= 28 && on) {
-        val a = window.attributes
-        val want = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        if (a.layoutInDisplayCutoutMode != want) { a.layoutInDisplayCutoutMode = want; window.attributes = a }
-    }
     val c = WindowCompat.getInsetsController(window, window.decorView)
     applyFullScreen(on, object : SystemBars {
         override fun showOnlyOnSwipe() { c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
@@ -97,9 +90,12 @@ val LocalCameraHole = compositionLocalOf<List<Rect>?> { null }
  * the top edge (window pixels, with its margin), which a row goes around. [start] and [end]: room to leave
  * at the sides for a hole in a corner or a rounded corner. All empty with full screen off.
  */
-data class TopStrip(val on: Boolean = false, val hole: Rect? = null, val start: Dp = 0.dp, val end: Dp = 0.dp, val holeBottom: Dp = 0.dp) {
+data class TopStrip(val on: Boolean = false, val hole: Rect? = null, val start: Dp = 0.dp, val end: Dp = 0.dp, val holeBottom: Dp = 0.dp, val holeLeft: Dp = Dp.Infinity) {
     /** A top row's own space above it: none in full screen, so it reaches the very top. */
     fun top(usual: Dp): Dp = if (on) 0.dp else usual
+
+    /** The strip for a pane: side room only where the pane reaches that edge of the window. */
+    fun pane(atStart: Boolean, atEnd: Boolean): TopStrip = copy(start = if (atStart) start else 0.dp, end = if (atEnd) end else 0.dp)
 }
 
 val LocalTopStrip = compositionLocalOf { TopStrip() }
@@ -118,7 +114,7 @@ fun rememberTopStrip(): TopStrip {
         view.rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
     } else 0
     return with(density) { topStrip(holes, width, corner.toFloat(), 4.dp.toPx(), 48.dp.toPx(), 8.dp.toPx()).let { s ->
-        TopStrip(true, s.hole, s.start.toDp(), s.end.toDp(), s.bottom.toDp())
+        TopStrip(true, s.hole, s.start.toDp(), s.end.toDp(), s.bottom.toDp(), holes.minOfOrNull { it.left }?.toDp() ?: Dp.Infinity)
     } }
 }
 
@@ -182,14 +178,20 @@ fun rememberRowStart(): RowStart {
     return remember { RowStart(Modifier.onGloballyPositioned { x = it.positionInWindow().x.toInt() }) { x } }
 }
 
-/** One line or more of words that are made smaller rather than ever broken in the middle of a word. */
+/**
+ * One line or more of words that are made smaller rather than broken in the middle of a word, down to
+ * half size; with even less room they end in "…".
+ */
 @Composable
 fun FitWords(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
         val longest = text.split(' ').maxOf { measurer.measure(it, style, softWrap = false).size.width }
         val room = constraints.maxWidth
-        val scale = if (longest <= room || longest == 0) 1f else room.toFloat() / longest * 0.96f
-        Text(text, style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale), color = color, modifier = Modifier.semantics { heading() })
+        val fit = if (longest <= room || longest == 0) 1f else room.toFloat() / longest * 0.96f
+        val short = fit < 0.5f
+        val scale = fit.coerceAtLeast(0.5f)
+        Text(text, style = style.copy(fontSize = style.fontSize * scale, lineHeight = style.lineHeight * scale), color = color,
+            maxLines = if (short) 1 else Int.MAX_VALUE, softWrap = !short, overflow = if (short) TextOverflow.Ellipsis else TextOverflow.Clip, modifier = Modifier.semantics { heading() })
     }
 }

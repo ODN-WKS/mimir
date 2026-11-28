@@ -1,5 +1,6 @@
 package io.github.odnwks.mimir.ui
 
+import io.github.odnwks.mimir.ui.adaptive.PaneRules
 import io.github.odnwks.mimir.data.ListOrder
 import io.github.odnwks.mimir.ui.theme.Type
 import android.content.SharedPreferences
@@ -216,7 +217,7 @@ fun SideMenu(
     val one = !state.paired || state.pcTalks
 
     // The slide-out menu keeps clear of the camera by itself; the one that is always open is told to.
-    Column(modifier.background(MenuColors.Background).fillMaxSize().padding(top = if (LocalPermanentMenu.current) LocalTopStrip.current.holeBottom else 0.dp)) {
+    Column(modifier.background(MenuColors.Background).fillMaxSize().padding(top = if (LocalPermanentMenu.current && LocalTopStrip.current.holeLeft < PaneRules.MENU.dp) LocalTopStrip.current.holeBottom else 0.dp)) {
         MessageBox(query, { query = it }, MENU_SEARCH, MENU_SEARCH, Modifier.fillMaxWidth().focusOnlyWhenTapped().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp), background = Palette.Card, shape = RoundedCornerShape(12.dp))
         fun androidx.compose.foundation.lazy.LazyListScope.newChatRow() {
             item("new") {

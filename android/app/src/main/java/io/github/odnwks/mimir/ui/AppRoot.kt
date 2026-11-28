@@ -243,7 +243,9 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
                         // A page takes every touch on it: nothing of the chat kept built underneath can be pressed
                         // through a gap (owner, 2026-11-28: the chat's mic answered between a task's model and Send).
                         Box(Modifier.fillMaxSize().pointerInput(Unit) { }.background(entry.screen.ground()).windowInsetsPadding(WindowInsets.statusBars).then(if (entry.screen.liftsOwnComposer) Modifier else Modifier.imePadding()).padding(top = entry.screen.clearOfCamera(strip))) {
-                            Limited(rail || permanent, entry.screen.bottomBar, if (permanent) Limits.Lane else Limits.Reading) { ScreenFor(entry.screen, state, station, nav, chatDraft) }
+                            CompositionLocalProvider(LocalTopStrip provides strip.pane(atStart = !permanent, atEnd = right == null)) {
+                                Limited(rail || permanent, entry.screen.bottomBar, if (permanent) Limits.Lane else Limits.Reading) { ScreenFor(entry.screen, state, station, nav, chatDraft) }
+                            }
                         }
                     }
                 }
@@ -274,7 +276,7 @@ fun AppRoot(station: Station, nav: Navigator, chatDraft: String = "", standalone
                 Spacer(Modifier.width(PaneRules.DIVIDER.dp).fillMaxHeight().background(Palette.Line))
                 Box(Modifier.weight(1f).fillMaxHeight().semantics { isTraversalGroup = true; traversalIndex = 2f }) {
                     PaneContent(right, opensFromRight = nav.detailForward) { r ->
-                        CompositionLocalProvider(LocalPaneBack provides nav.detail.isNotEmpty()) {
+                        CompositionLocalProvider(LocalPaneBack provides nav.detail.isNotEmpty(), LocalTopStrip provides strip.pane(atStart = false, atEnd = true)) {
                             val screen = r.entry?.screen
                             if (screen == null) PanePlaceholder(r.placeholder)
                             else saveable.SaveableStateProvider("right-${r.entry.key}") {

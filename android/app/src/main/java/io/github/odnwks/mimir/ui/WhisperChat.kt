@@ -250,7 +250,7 @@ const val END_WHISPER_BUTTON = "End Whisper. Nothing of it is kept"
 fun WhisperTopBar(onEnd: () -> Unit, onHold: (() -> Unit)? = null, waiting: Int = LocalMenuCount.current) {
     val strip = LocalTopStrip.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val name: @Composable () -> Unit = { Text(WHISPER_NAME, style = io.github.odnwks.mimir.ui.ScreenTitleStyle, color = Palette.Whisper, maxLines = 1, modifier = Modifier.semantics { heading() }) }
+    val name: @Composable () -> Unit = { Text(WHISPER_NAME, style = io.github.odnwks.mimir.ui.ScreenTitleStyle, color = Palette.Whisper, modifier = Modifier.semantics { heading() }) }
     val end: @Composable (Modifier) -> Unit = { place ->
         androidx.compose.foundation.layout.Box(
             place.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))

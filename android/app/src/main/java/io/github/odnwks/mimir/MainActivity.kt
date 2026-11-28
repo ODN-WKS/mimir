@@ -234,7 +234,8 @@ class MainActivity : FragmentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // A sheet, a dialog, the keyboard, the lock or another app may have brought the bars back.
-        if (hasFocus) applyFullScreen()
+        // With the switch off the bars are Android's business; they are shown once, when it is switched off.
+        if (hasFocus && io.github.odnwks.mimir.ui.fullScreenOn(this)) applyFullScreen()
         // Anything that takes the screen's focus (the home key, the recents view, a dialog) puts the shield up first.
         if (!hasFocus) showShield()
         else if (!io.github.odnwks.mimir.ui.AppLock.locked.value || io.github.odnwks.mimir.ui.AppLock.lockInTree) hideShield()
