@@ -1097,12 +1097,14 @@ class LinkStation(
         // The screens also show the projects in the PC's truth, which can be newer than this phone's list.
         projects.firstOrNull { it.second == project || it.first == project }?.first
             ?: truth?.projects?.firstOrNull { it.name == project || it.path == project }?.path
+            ?: page?.projects?.firstOrNull { it.name == project || it.path == project }?.path
     }
 
     /** The project a new task goes in: the one asked for, never another one in its place; only a blank ask takes the first. */
-    private fun pathForNew(project: String): String? {
+    private fun pathForNew(project: String, whisper: Boolean = false): String? {
         val path = if (project.isBlank()) synchronized(lock) { projects.firstOrNull()?.first } else pathOf(project)
-        LinkLog.i("new task: project asked \"$project\", ${if (path == null) "not found" else "found"}")
+        // A Whisper leaves nothing in the notes, its project's name included.
+        if (!whisper) LinkLog.i("new task: project asked \"$project\", ${if (path == null) "not found" else "found"}")
         return path
     }
 
@@ -1403,7 +1405,7 @@ class LinkStation(
         // Nothing to do: no empty task is made on the PC.
         if (text.isBlank()) { startWhy = "Write what the task should do first."; return "" }
         if (incognito) {
-            val path = pathForNew(project)
+            val path = pathForNew(project, whisper = true)
             val free = synchronized(lock) {
                 chosenModel.takeIf { it.startsWith("ollama:") } ?: pcModels?.freeModel ?: pcModels?.free?.firstOrNull()?.id
             }

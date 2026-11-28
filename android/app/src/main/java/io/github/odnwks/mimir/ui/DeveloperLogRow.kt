@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -21,6 +22,9 @@ import io.github.odnwks.mimir.devlog.DevLogRunner
 import io.github.odnwks.mimir.ui.adaptive.forDevice
 import io.github.odnwks.mimir.ui.theme.Palette
 import io.github.odnwks.mimir.ui.theme.Type
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val DEV_LOG_TITLE = "Notes for fixing problems"
 const val DEV_LOG_CAPTION = "Keeps a week of notes on this phone (a month for errors) so problems can be fixed. Never your Whispers."
@@ -38,6 +42,7 @@ fun DeveloperLogRows() {
     var on by remember { mutableStateOf(DevLogRunner.enabled(ctx)) }
     var chats by remember { mutableStateOf(DevLogRunner.chatsPref(ctx)) }
     var copied by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     Panel(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp), spacing = 10.dp) {
         SwitchRow(on, { on = it; copied = ""; DevLogRunner.setEnabled(ctx, it) }, Modifier.heightIn(min = 56.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -53,7 +58,10 @@ fun DeveloperLogRows() {
         }
         if (on) {
             Column(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { copied = if (DevLogRunner.copyForPc(ctx) > 0) DEV_COPY_DONE else DEV_COPY_NONE },
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                    // Off the main thread: a full week of notes is big.
+                    scope.launch { copied = if (withContext(Dispatchers.IO) { DevLogRunner.copyForPc(ctx) } > 0) DEV_COPY_DONE else DEV_COPY_NONE }
+                },
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(DEV_COPY_TITLE, style = Type.BodyTight.copy(fontWeight = FontWeight.SemiBold), color = Palette.Text)

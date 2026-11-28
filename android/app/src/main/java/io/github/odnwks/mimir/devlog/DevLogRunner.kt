@@ -56,6 +56,8 @@ object DevLogRunner {
     /** Where a copy goes for the PC to read over USB or wireless debugging (tools/phone-log.sh). */
     private fun copyFolder(context: Context): File? = context.applicationContext.getExternalFilesDir("devlog")
 
+    private const val COPY_KEPT_MS = 7L * 24 * 60 * 60 * 1000
+
     private fun deleteCopy(context: Context) {
         copyFolder(context)?.listFiles()?.forEach { if (it.isFile) it.delete() }
     }
@@ -80,6 +82,8 @@ object DevLogRunner {
         val l = DevLog(dir, whisperOpen = ::whisper, chatsOn = { chatsEnabled(app) })
         log = l
         l.tidy()
+        // A copy made for the PC is kept no longer than the notes themselves.
+        copyFolder(app)?.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > COPY_KEPT_MS) it.delete() }
         installCrashHandler()
         Thread({ watchChats(l) }, "devlog-chats").also { it.isDaemon = true }.start()
         // What has gathered is written every few seconds, so a quiet log still shows its last lines.

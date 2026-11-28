@@ -371,8 +371,8 @@ data class StationState(
         !phoneOnline -> "sends when this phone is back online"
         else -> "sends when your PC is back"
     }
-    /** Where a new task starts: the last project, else the first there is. */
-    val newTaskProject: String get() = lastProject.ifEmpty { pickable.firstOrNull().orEmpty() }
+    /** Where a new task starts: the last project if it is on the list (the PC's last can be a folder it doesn't list), else the first there is. */
+    val newTaskProject: String get() = lastProject.takeIf { it in pickable } ?: pickable.firstOrNull().orEmpty()
     /** Names the project picker offers. */
     val pickable: List<String> get() = projectChoices.ifEmpty { projects.map { it.name } }
     /** Claude waits on permissions and questions; other items can wait. */

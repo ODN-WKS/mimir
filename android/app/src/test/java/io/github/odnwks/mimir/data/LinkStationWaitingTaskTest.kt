@@ -296,6 +296,14 @@ class LinkStationWaitingTaskTest {
         st.close()
     }
 
+    @Test fun theLastProjectIsUsedOnlyWhenItIsOnTheList() {
+        val st = away(FakeLink())
+        val s = st.state.value.copy(projectChoices = listOf("Garden planner", "Shed"))
+        assertEquals("Shed", s.copy(lastProject = "Shed").newTaskProject)
+        assertEquals("Garden planner", s.copy(lastProject = "wt-x").newTaskProject)
+        st.close()
+    }
+
     @Test fun theStopLineGoesOnlyOnceTheStopWentOutAndAWhisperLineStays() {
         val link = FakeLink(); val st = away(link, "ollama:tiny")
         st.startTask("secret", "Garden planner", incognito = true)
