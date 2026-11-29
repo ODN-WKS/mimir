@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,10 +31,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -53,6 +57,8 @@ import io.github.odnwks.mimir.ui.theme.Motion
 import io.github.odnwks.mimir.ui.theme.Palette
 import io.github.odnwks.mimir.ui.theme.Type
 import io.github.odnwks.mimir.ui.theme.motionSpec
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /** The small line under the Whisper bar: where it is answered, and that nothing is kept. */
 fun whisperOnPcLine(model: String): String =
@@ -88,8 +94,39 @@ fun IncognitoTaskScreen(state: StationState, station: Station, nav: Navigator) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
         )
         val scroll = rememberScrollState()
-        // The newest words stay in sight as they come.
-        LaunchedEffect(shown.size, shown.lastOrNull()?.text?.length, task.working) { scroll.animateScrollTo(scroll.maxValue) }
+        // The task screen's rule ([restsOnEnd], [followsBottom]): the view follows new words only while it rests
+        // on its end, so a person reading earlier text is left there.
+        var atBottom by remember { mutableStateOf(true) }
+        val atBottomPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+        LaunchedEffect(scroll) {
+            var byHand = false
+            var from = 0
+            launch {
+                scroll.interactionSource.interactions.collect {
+                    if (it is DragInteraction.Start) { byHand = true; from = scroll.value }
+                    // A finger that moved nothing took nothing off the end.
+                    else if ((it is DragInteraction.Stop || it is DragInteraction.Cancel) && scroll.value == from && !scroll.isScrollInProgress) byHand = false
+                }
+            }
+            snapshotFlow { scroll.isScrollInProgress }.collect { moving ->
+                if (!moving) {
+                    atBottom = restsOnEnd(atBottom, scroll.value >= scroll.maxValue - atBottomPx, byHand || scroll.lastScrolledBackward)
+                    byHand = false
+                }
+            }
+        }
+        LaunchedEffect(scroll) {
+            snapshotFlow { scroll.maxValue }.collectLatest { end -> if (end != Int.MAX_VALUE && atBottom) scroll.animateScrollTo(end) }
+        }
+        // The person's own message brings the view back to the end.
+        LaunchedEffect(shown.size) {
+            if (followsBottom(atBottom, shown.lastOrNull()?.fromClaude == false, false)) {
+                atBottom = true
+                withFrameNanos { }
+                withFrameNanos { }
+                scroll.animateScrollTo(scroll.maxValue)
+            }
+        }
         ChatTextSize {
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)

@@ -250,4 +250,24 @@ class QReliableTest {
         st.set { it.copy(incognito = same) }; compose.waitForIdle()
         compose.onNodeWithText("half a thought").assertDoesNotExist()
     }
+
+    private fun scrolled() = compose.onNode(hasScrollAction() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("Line 1 ", substring = true)))
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+
+    @Test fun theWhisperChatStaysPutWhileYouReadEarlierText() {
+        fun long(lines: Int) = listOf(talk.first(), TaskMessage("w1-1", true, (1..lines).joinToString("\n\n") { "Line $it of the answer." }))
+        val st = whisper(long(60), working = true)
+        compose.setContent { MimirTheme(reduceMotion = true) { AppRoot(st, nav) } }
+        compose.waitForIdle(); openWhisper()
+        fun grow(lines: Int) { st.set { it.copy(incognito = it.incognito!!.copy(messages = long(lines), reply = "$lines")) }; compose.waitForIdle() }
+        grow(70)
+        assertEquals("resting at the end, it follows", scrolled().maxValue(), scrolled().value(), 1f)
+        compose.onNode(hasScrollAction() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("Line 1 ", substring = true)))
+            .performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        val read = scrolled().value()
+        assertTrue("scrolled up", read < scrolled().maxValue() - 200f)
+        grow(80)
+        assertEquals("the view stays where you read", read, scrolled().value(), 1f)
+    }
 }
