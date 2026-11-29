@@ -2099,7 +2099,7 @@ class LinkStation(
         id = w.id, title = taskTitle(w.text), project = name(w.project), model = Mapping.modelName(w.model.takeIf { it != "auto" }),
         age = "", steps = emptyList(),
         messages = listOf(TaskMessage("${w.id}-0", false, w.text, waiting = true)) +
-            data.replies.filter { it.second == w.id }.map { (id, _, text) -> TaskMessage(id, false, text.ifBlank { attachments.words(id) }, waiting = true, failedWhy = failedReplies[id].orEmpty(), receipt = MessageReceipt.Sent) } +
+            data.replies.filter { it.second == w.id }.map { (id, _, text) -> TaskMessage(id, false, text.ifBlank { attachments.words(id) }, waiting = true, failedWhy = failedReplies[id].orEmpty()) } +
             data.recordings.filter { it.second == w.id }.map { (id, _, secs) -> TaskMessage(id, false, recordingWords(secs), waiting = true) },
         question = null, permission = null, change = null,
         status = when { w.failed.isNotEmpty() -> "Didn't start"; connected -> "Working"; else -> WAITING_WORDS },

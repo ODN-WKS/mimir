@@ -270,4 +270,40 @@ class QReliableTest {
         grow(80)
         assertEquals("the view stays where you read", read, scrolled().value(), 1f)
     }
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    /** A PC that is never reached: everything waits on the phone. */
+    private object NoPc : LinkApi {
+        override fun start(key: ByteArray, relays: Boolean) = 1L
+        override fun stop(handle: Long) {}
+        override fun addHint(handle: Long, addr: String) {}
+        override fun pairStart(handle: Long, code: String, phoneName: String) = "{}"
+        override fun pairFinish(handle: Long, code: String, timeoutMs: Long) = "{}"
+        override fun connect(handle: Long, pcId: String) = "Couldn't connect."
+        override fun call(handle: Long, json: String) = -1L
+        override fun nextEvent(handle: Long, timeoutMs: Long): String? { Thread.sleep(minOf(timeoutMs, 50)); return null }
+        override fun connected(handle: Long) = false
+        override fun networkChanged(handle: Long) {}
+        override fun endedBecause(handle: Long) = ""
+    }
+
+    private class Plain : Vault.Codec {
+        override fun seal(text: String): ByteArray = text.toByteArray()
+        override fun open(bytes: ByteArray) = String(bytes)
+    }
+
+    @Test fun aReplyUnderAWaitingTaskIsNotMarkedSent() {
+        val file = File(tmp.root, "link.vault")
+        fun vault() = Vault(File(file.path), Plain(), { ByteArray(32) }, tries = 1, pause = {})
+        vault().let { v -> v.save(v.load().copy(pcId = "pc-1", pcName = "Test PC")) }
+        val st = LinkStation(vault(), "0.21", relays = false, hints = emptyList(), secure = { true }, api = NoPc,
+            projectStore = ProjectStore.InMemory(listOf("/p/garden" to "Garden planner")), modelStore = ModelStore.InMemory("auto"))
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        assertTrue(st.reply(id, "and the pots", typed = true))
+        val reply = st.state.value.task(id)!!.messages.single { it.text == "and the pots" }
+        assertTrue(reply.waiting)
+        assertNull(reply.receipt)
+        st.close()
+    }
 }
