@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,23 @@ sealed interface Speaking {
     data class Failed(val why: String) : Speaking
 }
 
+internal const val LEFT_RECORDING_WAITS = "A recording is waiting to be turned into words. It isn't sent."
+
+/**
+ * Recordings still running when their task's page was left: unsent, waiting for that page to turn them into
+ * words. In memory only, filed under the box's name like the typed words.
+ */
+internal object LeftRecordings {
+    private val boxes = androidx.compose.runtime.mutableStateMapOf<String, List<ByteArray>>()
+    fun first(box: String): ByteArray? = boxes[box]?.firstOrNull()
+    fun add(box: String, wav: ByteArray) { boxes[box] = boxes[box].orEmpty() + wav }
+    fun remove(box: String, wav: ByteArray) {
+        val rest = boxes[box].orEmpty().filterNot { it === wav }
+        if (rest.isEmpty()) boxes.remove(box) else boxes[box] = rest
+    }
+    fun drop(box: String) { boxes.remove(box) }
+}
+
 /**
  * Speaking a message: tap the mic, talk (a tone and a buzz mark the start), tap again. The PC turns
  * it into text, which goes into the message box: nothing is sent until the owner taps Send.
@@ -78,6 +96,40 @@ class VoiceInput(
         private set
     private var recorder: Recorder? = null
     private var phone: SpeechSource? = null
+    /** The left recording whose words are in [state], until they're taken into the box. */
+    private var heardLeft: ByteArray? = null
+
+    internal val link get() = station?.state
+    /** A recording left on this task's page and not yet words in its box. */
+    internal val left: ByteArray? get() = taskId?.takeIf { !whisper }?.let { LeftRecordings.first(it) }
+
+    internal fun dropLeft() {
+        taskId?.let { LeftRecordings.drop(it) }
+        if (state is Speaking.Failed) state = Speaking.Idle
+    }
+
+    /** What a tap on Stop does with a recording, for one left earlier: its words go into the box, never further. */
+    internal fun hearLeft() {
+        val station = station ?: return
+        val wav = left ?: return
+        if (state != Speaking.Idle || station.state.value.pcAway) return
+        onPhone = false
+        state = Speaking.Hearing
+        station.listen(wav) { text, err ->
+            // Recording again, or dropped meanwhile: leave it be.
+            if (recorder != null || phone != null) return@listen
+            state = when {
+                left !== wav -> Speaking.Idle
+                err == LISTEN_NOT_SENT -> Speaking.Failed("Your PC didn't answer. Tap OK to try again.")
+                err != null -> Speaking.Failed(err)
+                text.isNullOrBlank() -> {
+                    taskId?.let { LeftRecordings.remove(it, wav) }
+                    Speaking.Failed("Nothing was heard. Try again a little closer.")
+                }
+                else -> { heardLeft = wav; Speaking.Heard(text) }
+            }
+        }
+    }
 
     fun start(): Boolean {
         if (station == null || station.state.value.pcAway) {
@@ -170,6 +222,8 @@ class VoiceInput(
     /** The words heard, handed to the message box once; the mic goes back to waiting. */
     fun take(): String? {
         val s = state as? Speaking.Heard ?: return null
+        heardLeft?.let { wav -> taskId?.let { LeftRecordings.remove(it, wav) } }
+        heardLeft = null
         state = Speaking.Idle
         return s.text
     }
@@ -181,18 +235,19 @@ class VoiceInput(
     }
 
     /**
-     * The screen is going: the phone stops listening, and a task's recording for the PC is stopped and kept
-     * for that task, so the microphone doesn't stay open and the words aren't lost. Never a Whisper's.
+     * The screen is going: the phone stops listening, and a task's recording for the PC is stopped, so the
+     * microphone doesn't stay open. It is kept unsent for that task ([LeftRecordings]): speech never sends
+     * itself. Never a Whisper's.
      */
     fun leave() {
         stopPhone()
-        val station = station?.takeIf { taskId != null && !whisper } ?: return
+        val box = taskId?.takeIf { station != null && !whisper } ?: return
         val r = recorder ?: return
         recorder = null
         val wav = r.stop()
         cue()
         state = Speaking.Idle
-        if (wav.size >= 44 + Recorder.RATE / 2) kept(station, wav, (wav.size - 44) / (Recorder.RATE * 2))
+        if (wav.size >= 44 + Recorder.RATE / 2) LeftRecordings.add(box, wav)
     }
 
     fun cancel() {
@@ -262,6 +317,22 @@ fun withHeard(draft: String, heard: String): String =
 fun VoicePanel(voice: VoiceInput, heard: (String) -> Unit, modifier: Modifier = Modifier) {
     val s = voice.state
     LaunchedEffect(s) { if (s is Speaking.Heard) voice.take()?.let(heard) }
+    val away = voice.link?.collectAsState()?.value?.pcAway == true
+    val left = voice.left
+    LaunchedEffect(voice, left, away, s == Speaking.Idle) { voice.hearLeft() }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = left != null && (s is Speaking.Failed || (away && s == Speaking.Idle)),
+        enter = androidx.compose.animation.expandVertically(motionSpec(Motion.NEEDS_YOU_BAR_MS)) + androidx.compose.animation.fadeIn(motionSpec(Motion.NEEDS_YOU_BAR_MS)),
+        exit = androidx.compose.animation.shrinkVertically(motionSpec(Motion.NEEDS_YOU_BAR_MS)) + androidx.compose.animation.fadeOut(motionSpec(Motion.NEEDS_YOU_BAR_MS)),
+    ) {
+        Panel(
+            modifier.padding(horizontal = 12.dp), background = Palette.Bar, border = Palette.Outline, radius = 16.dp,
+            padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text(LEFT_RECORDING_WAITS, style = Type.Label.copy(fontWeight = FontWeight.SemiBold), color = Palette.TextSoft)
+            LinkText("Remove recording", { voice.dropLeft() })
+        }
+    }
     // It grows and shrinks by height, so the box below never jumps; while it shrinks away it
     // keeps showing what it said last.
     val last = remember { arrayOf(s) }

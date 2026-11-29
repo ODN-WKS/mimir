@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollAction
@@ -205,9 +206,60 @@ class QReliableTest {
         accept(st, late = true)
         compose.onNodeWithText("Getting this task from your PC…").assertExists()
         assertTrue("the microphone is closed", !micOpen())
-        val (to, size) = st.kept.single()
-        assertTrue("for this task", to == phoneId || to == realId)
-        assertTrue("with its sound", size > 44)
+        assertEquals("nothing is sent or queued without a tap", 0, st.kept.size + st.replies.size)
+        accept(st) // the PC's copy arrives: the recording is there for the real task, as words in its box
+        compose.onNodeWithContentDescription("Reply to this task").assertTextContains("and the pots", substring = true)
+        assertEquals(0, st.kept.size + st.replies.size)
+    }
+
+    private fun ordinaryStation() = Spy(FakeStation(ExampleData.awake().copy(tasks = listOf(seed.copy(id = phoneId)), needsYou = emptyList())))
+
+    private fun leaveAndReopen(st: Spy, away: Boolean = false) {
+        compose.runOnIdle { nav.back() }; compose.waitForIdle()
+        assertTrue("the microphone is closed", !micOpen())
+        assertEquals("nothing is sent or queued without a tap", 0, st.kept.size + st.replies.size)
+        if (away) st.fake.set { it.copy(paired = true, pc = it.pc.copy(online = false)) }
+        compose.runOnIdle { nav.open(Screen.Task(phoneId)) }; compose.waitForIdle()
+        assertEquals(0, st.kept.size + st.replies.size)
+    }
+
+    @Test fun leavingATaskWhileRecordingSendsNothingAndOffersTheWords() {
+        val st = ordinaryStation(); startRecording(st)
+        leaveAndReopen(st)
+        compose.onNodeWithContentDescription("Reply to this task").assertTextContains("and the pots", substring = true)
+        send()
+        assertEquals("and the pots", st.replies.single().second)
+    }
+
+    @Test fun aRecordingLeftWhileThePcIsAwayWaitsUnsentUntilItCanBeTurnedIntoWords() {
+        val st = ordinaryStation(); startRecording(st)
+        leaveAndReopen(st, away = true)
+        compose.onNodeWithText(LEFT_RECORDING_WAITS).assertExists()
+        assertEquals(0, st.listened.size)
+        st.fake.set { it.copy(pc = it.pc.copy(online = true)) }; compose.waitForIdle()
+        compose.onNodeWithContentDescription("Reply to this task").assertTextContains("and the pots", substring = true)
+        compose.onNodeWithText(LEFT_RECORDING_WAITS).assertDoesNotExist()
+        assertEquals(0, st.kept.size + st.replies.size)
+    }
+
+    @Test fun removingAWaitingRecordingDropsIt() {
+        val st = ordinaryStation(); startRecording(st)
+        leaveAndReopen(st, away = true)
+        compose.onNodeWithText("Remove recording").performClick(); compose.waitForIdle()
+        st.fake.set { it.copy(pc = it.pc.copy(online = true)) }; compose.waitForIdle()
+        compose.onNodeWithText(LEFT_RECORDING_WAITS).assertDoesNotExist()
+        assertEquals(0, st.listened.size + st.kept.size + st.replies.size)
+    }
+
+    @Test fun clearingTheBoxDropsAWaitingRecording() {
+        val st = ordinaryStation(); startRecording(st)
+        leaveAndReopen(st, away = true)
+        compose.onNodeWithContentDescription("Reply to this task").performTextInput("no")
+        compose.onNodeWithContentDescription("Reply to this task").performTextClearance()
+        compose.waitForIdle()
+        st.fake.set { it.copy(pc = it.pc.copy(online = true)) }; compose.waitForIdle()
+        compose.onNodeWithText(LEFT_RECORDING_WAITS).assertDoesNotExist()
+        assertEquals(0, st.listened.size + st.kept.size + st.replies.size)
     }
 
     @Test fun whatWasTypedOnAWaitingTaskIsThereWhenReopenedAfterThePcAcceptsIt() {

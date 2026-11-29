@@ -522,7 +522,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                     val skillBox = "task-$box"
                     val skill = skillAt(nav, skillBox)
                     Composer(
-                        draft, { draft = it },
+                        draft, { draft = it; if (it.isEmpty()) LeftRecordings.drop(box) }, // clearing the box drops a waiting recording too
                         skill = skill, onSkill = { chooseSkill(nav, skillBox) },
                         attach = attach.takeIf { canAttach },
                         // An old PC takes a model but no effort: the chip names the model only, the note says why.
