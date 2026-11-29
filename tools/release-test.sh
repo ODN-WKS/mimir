@@ -219,6 +219,28 @@ grep -q "release create" "$T/gh/calls" && bad "never served: a release was creat
 [ "$(cat "$T/gh/account")" = tester ] || bad "never served: the release account is still active"
 ok "a source that never shows the new version: a plain message and no release"
 
+# A stand-in source that fails with a named error: the message carries that error.
+real_flatpak="$(command -v flatpak)"
+cat > "$T/bin/flatpak" <<FP
+#!/usr/bin/env bash
+[ "\$1 \$3" != "remote-add served" ] || { echo "error: stand-in source is broken (E_STANDIN)" >&2; exit 1; }
+exec "$real_flatpak" "\$@"
+FP
+chmod +x "$T/bin/flatpak"
+reset
+MIMIR_WAIT_FOR=2 run --publish && bad "released although the source failed"
+grep "still does not serve Mímir 9.1" -A3 "$T/out" | grep -q "E_STANDIN" || bad "a failing source: its error is not in the message"
+cat > "$T/bin/flatpak" <<FP
+#!/usr/bin/env bash
+[ "\$1" != remote-info ] || { echo "error: stand-in has no such ref (E_NOREF)" >&2; exit 1; }
+exec "$real_flatpak" "\$@"
+FP
+reset
+MIMIR_WAIT_FOR=2 run --publish && bad "released although remote-info failed"
+grep "still does not serve Mímir 9.1" -A3 "$T/out" | grep -q "E_NOREF" || bad "a failing remote-info: its error is not in the message"
+rm "$T/bin/flatpak"
+ok "a wait that gives up shows the source's last error"
+
 reset
 run --draft || bad "draft with an old source failed"
 grep -qE "Waiting until|^Try [0-9]" "$T/out" && bad "a draft waited for the public source"

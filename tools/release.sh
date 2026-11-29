@@ -251,10 +251,13 @@ if [ -z "$flag" ]; then
     until_=$((SECONDS + ${MIMIR_WAIT_FOR:-900}))
     try=1
     say "Waiting until $wait_url serves Mímir $v..."
-    until tools/release-repo.sh served "$fp_repo" "$wait_url" stable >&2; do
+    until tools/release-repo.sh served "$fp_repo" "$wait_url" stable >&2 2>"$work/served.err"; do
         say "Try $try: not there yet."
-        [ "$SECONDS" -lt "$until_" ] ||
-            fail "The public source still does not serve Mímir $v. No release was made. Run this again later."
+        if [ "$SECONDS" -ge "$until_" ]; then
+            say "The public source still does not serve Mímir $v. No release was made. Run this again later." >&2
+            cat "$work/served.err" >&2
+            exit 1
+        fi
         sleep "$every"
         try=$((try + 1))
     done

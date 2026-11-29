@@ -10,6 +10,7 @@
 #   tools/release-repo.sh publish <repo> <git url>    puts the repo on the gh-pages branch
 #   tools/release-repo.sh served <repo> <url> [branch]
 #                                                    does <url> serve the repo's newest build?
+#                                                    (says Flatpak's error if it could not ask)
 # The signing key lives in its own folder, MIMIR_GPG_HOME (default
 # ~/.config/mimir-release/gpg); its private half never leaves it and is never printed.
 set -euo pipefail
@@ -146,10 +147,12 @@ served)
     trap 'rm -rf "$t"' EXIT
     "$0" files "$repo" "$t/f" "$url" "$branch" >/dev/null
     export FLATPAK_USER_DIR="$t/u"
-    timeout 60 flatpak remote-add --user served "$t/f/mimir.flatpakrepo" >/dev/null 2>&1 || exit 1
-    got="$(timeout 60 flatpak remote-info --user --show-commit served "$id//$branch" 2>/dev/null)" || exit 1
+    # Why a try could not ask goes to stderr; release.sh shows the last one.
+    why() { fail "Last error from flatpak $1 (exit $2): $(tail -n 3 "$t/err")"; }
+    timeout 60 flatpak remote-add --user served "$t/f/mimir.flatpakrepo" >/dev/null 2>"$t/err" || why remote-add $?
+    got="$(timeout 60 flatpak remote-info --user --show-commit served "$id//$branch" 2>"$t/err")" || why remote-info $?
     [ "$got" = "$want" ]
     ;;
 
-*) sed -n '2,14p' "$0"; exit 2 ;;
+*) sed -n '2,15p' "$0"; exit 2 ;;
 esac
