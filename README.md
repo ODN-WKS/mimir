@@ -26,7 +26,7 @@ Mímir comes in two files, nothing else: a Flatpak for the PC and an APK for the
 
 Updates: Mímir tells you when a new version is out (in Settings, and the sidebar). With the
 source added, "Update now" gets it and "Restart Mímir to finish" opens the new copy. If you
-installed from the offline file, Settings offers "Switch to automatic updates" (your chats and
+installed from the offline file, Settings offers "Move to Mímir's source" (your chats and
 settings stay). Mímir's source is signed with its own key; `flatpak` refuses anything else.
 
 ## Permissions (the PC Flatpak)
