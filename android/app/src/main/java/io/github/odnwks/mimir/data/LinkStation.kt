@@ -1551,6 +1551,8 @@ class LinkStation(
                 }
             }
             if (sent == false) return
+            // Handed over: the screens stop offering Cancel now, not only when the work after this flush publishes.
+            if (sent == true) publish()
         }
     }
 

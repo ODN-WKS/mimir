@@ -37,6 +37,8 @@ class LinkStationWaitingTaskTest {
         private val seq = AtomicLong(100)
         /** Calls the test answers itself (the rest get "{}" at once). */
         @Volatile var held = listOf("{\"Chat\"", "{\"Send\"", "{\"NewTask\"", "{\"NewIncognito\"")
+        /** Runs at each call the station hands to the link, on the station's own thread, before the call returns. */
+        @Volatile var onCall: ((String) -> Unit)? = null
         @Volatile var listed = """{"path":"/p/garden","name":"Garden planner"}"""
         override fun start(key: ByteArray, relays: Boolean) = 1L
         override fun stop(handle: Long) {}
@@ -48,6 +50,7 @@ class LinkStationWaitingTaskTest {
             if (dropped || !up) return -1L
             val id = ids.incrementAndGet()
             calls += id to json
+            onCall?.invoke(json)
             when {
                 json.startsWith("\"Projects\"") -> reply(id, """{"projects":[$listed],"last":null}""")
                 json.startsWith("{\"NewProject\"") -> {
@@ -249,8 +252,14 @@ class LinkStationWaitingTaskTest {
     @Test fun cancelCannotTakeBackATaskThatAlreadyWentToThePc() {
         val link = FakeLink(); val st = away(link)
         val id = st.startTask("on its way", "Garden planner", incognito = false)
+        // What the screen shows at the station's next call to the link after the hand-off: read at that exact moment, not by polling.
+        val shownAfterHandOff = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+        link.onCall = { json ->
+            if (shownAfterHandOff.get() == null && !json.startsWith("{\"NewTask\"") && newTaskCalls(link).isNotEmpty()) shownAfterHandOff.set(st.state.value.task(id)!!.canCancel)
+        }
         link.ready()
-        assertTrue(until { newTaskCalls(link).size == 1 })
+        assertTrue(until { newTaskCalls(link).size == 1 && shownAfterHandOff.get() != null })
+        assertEquals("not offered once it was handed to the link", false, shownAfterHandOff.get())
         assertFalse("not offered while it is on its way", st.state.value.task(id)!!.canCancel)
         st.cancelWaitingTask(id)
         assertEquals("still kept", listOf(id), waitingIds())
