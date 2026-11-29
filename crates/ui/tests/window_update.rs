@@ -182,6 +182,92 @@ fn a_source_turned_off_while_open_leads_to_the_move() {
     close(h);
 }
 
+/// A signed newer release, so that a file download would really succeed and
+/// open: returns the file the opening would be written to.
+fn signed_release(home: &TestHome) -> PathBuf {
+    let key = SigningKey::from_bytes(&[42u8; 32]);
+    let name = update::asset_name(NEW_VERSION);
+    let releases = home.root.join("updates");
+    std::fs::write(releases.join(&name), NEW_PROGRAM).unwrap();
+    std::fs::write(
+        releases.join(format!("{name}.sig")),
+        update::sign(&key, NEW_VERSION, NEW_PROGRAM),
+    )
+    .unwrap();
+    let opened = home.root.join("opened.txt");
+    set_env(
+        "MIMIR_TEST_KEY",
+        update::to_hex(&key.verifying_key().to_bytes()),
+    );
+    set_env("MIMIR_TEST_OPEN", opened.display().to_string());
+    opened
+}
+
+/// Presses the sidebar's update button and expects the sentence and the move.
+fn press_sidebar_expecting_the_move(
+    h: &mut egui_kittest::Harness<'static, station_ui::App>,
+    state: &Path,
+    opened: &Path,
+) {
+    let offer = labels::update_to(NEW_VERSION);
+    assert!(
+        wait_for(h, |h| has_button(h, &offer)),
+        "the sidebar didn't offer {NEW_VERSION}\n{}",
+        screen_text(h)
+    );
+    click(h, &offer);
+    assert!(
+        wait_for(h, |h| shows(h, NOT_FROM_SOURCE) && has_button(h, MOVE)),
+        "the sidebar button didn't lead to the move\n{}",
+        screen_text(h)
+    );
+    assert!(!shows(h, NOT_THERE));
+    assert!(!state.join("ran").exists(), "flatpak update ran");
+    assert!(!opened.exists(), "a file was downloaded and opened");
+}
+
+/// Lets background answers (where this copy came from, downloads) arrive.
+fn settle(h: &mut egui_kittest::Harness<'static, station_ui::App>) {
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.step();
+    }
+}
+
+#[test]
+fn the_sidebar_button_on_a_file_install_shows_the_move() {
+    let Some(home) = TestHome::new() else { return };
+    let state = fake_flatpak(&home);
+    turn_source_off(&state);
+    let opened = signed_release(&home);
+    let mut h = home.open();
+    settle(&mut h);
+    press_sidebar_expecting_the_move(&mut h, &state, &opened);
+    // A second press does the same; it never quietly fetches a file.
+    click(&mut h, "‹ Back");
+    press_sidebar_expecting_the_move(&mut h, &state, &opened);
+    settle(&mut h);
+    assert!(!opened.exists(), "a second press downloaded a file");
+    assert!(has_button(&h, MOVE));
+    close(h);
+}
+
+#[test]
+fn the_sidebar_button_with_a_source_turned_off_while_open_shows_the_move() {
+    let Some(home) = TestHome::new() else { return };
+    let state = fake_flatpak(&home);
+    let opened = signed_release(&home);
+    let mut h = home.open();
+    settle(&mut h);
+    turn_source_off(&state);
+    press_sidebar_expecting_the_move(&mut h, &state, &opened);
+    click(&mut h, "‹ Back");
+    press_sidebar_expecting_the_move(&mut h, &state, &opened);
+    settle(&mut h);
+    assert!(!opened.exists(), "a second press downloaded a file");
+    close(h);
+}
+
 /// The titles and home projects of the tasks saved in a home.
 fn saved_tasks(home: &TestHome) -> Vec<(String, String)> {
     let dir = home.root.join(".local/share/mimir/tasks");

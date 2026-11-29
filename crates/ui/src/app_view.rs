@@ -6,6 +6,7 @@ use eframe::egui::{self, RichText};
 use mimir_core::install::Layout;
 use mimir_core::update::{self, Origin, Source};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The update key this program checks releases with: the built-in one,
@@ -52,6 +53,8 @@ pub struct AppPanel {
     update: Arc<Mutex<UpdateState>>,
     /// Where this copy was installed from (asked in the background).
     origin: Arc<Mutex<Origin>>,
+    /// An update just found its source gone: show the move to the person.
+    show_move: Arc<AtomicBool>,
     ctx: egui::Context,
 }
 
@@ -63,6 +66,7 @@ impl AppPanel {
             layout: Layout::for_user(),
             update: Arc::new(Mutex::new(UpdateState::Checking)),
             origin: Arc::new(Mutex::new(Origin::NotFlatpak)),
+            show_move: Arc::new(AtomicBool::new(false)),
             ctx: ctx.clone(),
         };
         p.find_origin();
@@ -112,6 +116,12 @@ impl AppPanel {
 
     pub fn origin(&self) -> Origin {
         self.origin.lock().unwrap().clone()
+    }
+
+    /// True once after an update found its source gone, so the window can
+    /// open the page that offers the move.
+    pub fn take_show_move(&self) -> bool {
+        self.show_move.swap(false, Ordering::Relaxed)
     }
 
     pub fn update_state(&self) -> UpdateState {
@@ -166,6 +176,7 @@ impl AppPanel {
         *self.update.lock().unwrap() = UpdateState::Updating(version.clone(), None);
         let (state, ctx) = (self.update.clone(), self.ctx.clone());
         let origin = self.origin.clone();
+        let show_move = self.show_move.clone();
         std::thread::spawn(move || {
             let (s2, c2, v2) = (state.clone(), ctx.clone(), version.clone());
             let mut progress = move |p: u8| {
@@ -189,6 +200,7 @@ impl AppPanel {
                 // The source went off while Mímir was open: offer the move.
                 Err(e) if !switch && e == update::NOT_FROM_SOURCE => {
                     *origin.lock().unwrap() = Origin::File;
+                    show_move.store(true, Ordering::Relaxed);
                     UpdateState::Available(version)
                 }
                 Err(e) => UpdateState::UpdateFailed(version, e, switch),

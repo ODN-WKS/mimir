@@ -7,6 +7,7 @@ use crate::app_view::{AppPanel, UpdateState};
 use crate::theme::{self, JADE, MUTED, ORANGE};
 use eframe::egui::{self, RichText};
 use mimir_core::client::Station;
+use mimir_core::update::Origin;
 
 /// What the sidebar's pill and foot show.
 pub(crate) struct Foot<'a> {
@@ -186,7 +187,7 @@ impl Foot<'_> {
                     actions.push(Action::PickFolder);
                 }
             }
-            self.update_row(ui, w);
+            self.update_row(ui, w, actions);
             ui.add_space(6.0);
             // Transient status lives here, in slots that keep their height
             // whether or not they show anything, so no button or list row
@@ -197,7 +198,7 @@ impl Foot<'_> {
 
     /// The update button, its progress or its "waits" note. The row eases
     /// open and shut, so nothing below it jumps.
-    fn update_row(&self, ui: &mut egui::Ui, w: f32) {
+    fn update_row(&self, ui: &mut egui::Ui, w: f32, actions: &mut Vec<Action>) {
         const ROW: f32 = 38.0;
         let update = self.panel.update_state();
         let shown = matches!(
@@ -232,7 +233,13 @@ impl Foot<'_> {
                     .add_sized([w, 32.0], theme::primary(&crate::labels::update_to(&v)))
                     .clicked()
                 {
-                    self.panel.start_update(v);
+                    // A copy installed from a file cannot update itself:
+                    // show why, with the move, and fetch nothing.
+                    if self.panel.origin() == Origin::File {
+                        actions.push(Action::OpenUpdates);
+                    } else {
+                        self.panel.start_update(v);
+                    }
                 }
             }
             UpdateState::Opened(v) => {

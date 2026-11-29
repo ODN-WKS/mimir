@@ -2033,6 +2033,10 @@ impl eframe::App for App {
         }
 
         let mut actions = vec![];
+        let on_updates = self.view == View::Settings && self.settings_page == SettingsPage::About;
+        if self.app_panel.take_show_move() && !on_updates {
+            actions.push(Action::OpenUpdates);
+        }
         self.shortcuts(&ctx, &mut actions);
         self.problems_bar(ui, &mut actions);
         // Settings is a page of its own: no task list beside it.
