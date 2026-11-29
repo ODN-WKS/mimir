@@ -67,9 +67,13 @@ fun whisperOnPcLine(model: String): String =
 @Composable
 fun IncognitoTaskScreen(state: StationState, station: Station, nav: Navigator) {
     NoScreenshots()
-    val task = state.incognito ?: return MissingScreen("The Whisper has ended", nav)
+    val task = state.incognito ?: run {
+        LaunchedEffect(Unit) { nav.keepPcWhisper(null) }
+        return MissingScreen("The Whisper has ended", nav)
+    }
+    LaunchedEffect(task.id) { nav.keepPcWhisper(task.id) }
     // In memory only: a Whisper's words are never kept, not even in the screen's saved state.
-    var draft by remember { mutableStateOf("") }
+    var draft by nav.pcWhisperDraft()
     val shown = task.messages.ifEmpty {
         listOfNotNull(
             TaskMessage("${task.id}-ask", false, task.prompt).takeIf { task.prompt.isNotEmpty() },

@@ -209,4 +209,45 @@ class QReliableTest {
         assertTrue("for this task", to == phoneId || to == realId)
         assertTrue("with its sound", size > 44)
     }
+
+    private fun openWhisper() { nav.open(Screen.IncognitoTask); compose.waitForIdle() }
+
+    private fun typeThenVisitSettings(st: FakeStation) {
+        compose.setContent { MimirTheme(reduceMotion = true) { AppRoot(st, nav) } }
+        compose.waitForIdle(); openWhisper()
+        compose.onNodeWithContentDescription("Whisper to $AI_NAME").performTextInput("half a thought")
+        compose.runOnIdle { nav.open(Screen.Settings) }; compose.waitForIdle()
+        compose.onNodeWithContentDescription("Whisper to $AI_NAME").assertDoesNotExist()
+    }
+
+    @Test fun aHalfTypedWhisperSurvivesAVisitToAnotherPage() {
+        typeThenVisitSettings(whisper())
+        compose.runOnIdle { nav.back() }; compose.waitForIdle()
+        if (nav.current != Screen.IncognitoTask) compose.runOnIdle { openWhisper() }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Whisper to $AI_NAME").assertTextContains("half a thought", substring = true)
+    }
+
+    @Test fun aWhisperDraftIsGoneWhenTheWhisperEnds() {
+        val st = whisper()
+        val same = st.state.value.incognito
+        typeThenVisitSettings(st)
+        compose.runOnIdle { openWhisper() }; compose.waitForIdle()
+        compose.onNodeWithContentDescription(END_WHISPER_BUTTON).performClick(); compose.waitForIdle()
+        compose.onNodeWithText("End and forget").performClick(); compose.waitForIdle()
+        st.set { it.copy(incognito = same) }
+        compose.runOnIdle { openWhisper() }; compose.waitForIdle()
+        compose.onNodeWithText("half a thought").assertDoesNotExist()
+    }
+
+    @Test fun aWhisperDraftIsGoneWhenThePcEndsTheWhisper() {
+        val st = whisper()
+        val same = st.state.value.incognito
+        compose.setContent { MimirTheme(reduceMotion = true) { AppRoot(st, nav) } }
+        compose.waitForIdle(); openWhisper()
+        compose.onNodeWithContentDescription("Whisper to $AI_NAME").performTextInput("half a thought")
+        st.set { it.copy(incognito = null) }; compose.waitForIdle()
+        st.set { it.copy(incognito = same) }; compose.waitForIdle()
+        compose.onNodeWithText("half a thought").assertDoesNotExist()
+    }
 }

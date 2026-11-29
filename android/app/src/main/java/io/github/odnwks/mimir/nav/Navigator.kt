@@ -297,6 +297,14 @@ class Navigator(start: Screen = Screen.Chat) {
     fun chatDraft(chatId: String, whisper: Boolean) = BoxDraft(drafts, if (whisper) "whisper-$chatId" else "chat-$chatId")
     /** A Whisper's words go when it ends: only those of the Whisper open now ([chatId]; null: none) are kept. */
     fun keepOnlyWhisper(chatId: String?) { drafts.keys.removeAll { it.startsWith("whisper-") && it != "whisper-$chatId" } }
+    /** The unsent words of a Whisper on the PC: in memory only, like the others, until that Whisper ends. */
+    fun pcWhisperDraft() = BoxDraft(drafts, "pcwhisper")
+    private var pcWhisperId = ""
+    /** The Whisper on the PC is now [id] (null: it ended): another one's words, or an ended one's, go. */
+    fun keepPcWhisper(id: String?) {
+        if (id == null || (id.isNotEmpty() && pcWhisperId.isNotEmpty() && id != pcWhisperId)) drafts.remove("pcwhisper")
+        if (id == null || id.isNotEmpty()) pcWhisperId = id.orEmpty()
+    }
     /** What the phone chat's sheet asked of the open chat (rename, delete, Whisper), for the chat to do. */
     var chatAsk: ChatRequest? by mutableStateOf(null)
 
@@ -400,6 +408,8 @@ class Navigator(start: Screen = Screen.Chat) {
 
     /** Clears the stack and shows [screen] (e.g. after pairing, straight to Chat). */
     fun resetTo(screen: Screen) {
+        // "End and forget" leaves this way: the Whisper's unsent words go with it.
+        if (sheet == Sheet.EndIncognito) keepPcWhisper(null)
         sheet = null
         menuAsked = false
         lastMove = Move.Forward
