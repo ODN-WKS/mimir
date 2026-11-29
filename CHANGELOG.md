@@ -2,6 +2,9 @@
 
 Every Mímir version, newest first. Full notes for each are in `docs/release-notes/`.
 
+## 0.14
+This version brings a security update and the fixes of Sunday morning that were ready. See `docs/release-notes/0.14.md`.
+
 ## 0.13
 Your other PCs under "This PC": one card for each PC on your list, on the PC's window and on the phone, with processor, memory and graphics, and "Not reachable" while one is off. See `docs/release-notes/0.13.md`.
 
