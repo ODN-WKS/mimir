@@ -268,7 +268,8 @@ fun OtherPcMeters(state: StationState) {
  */
 @Composable
 fun PcMeters(s: io.github.odnwks.mimir.data.PcStats?, title: String = PcMeterWords.TITLE) {
-    CapsLabel(title, maxLines = 1)
+    // Shown in capitals like THIS PC; the screen reader gets the name as it was given.
+    CapsLabel(title.uppercase(java.util.Locale.ROOT), Modifier.semantics { contentDescription = title }, maxLines = 1)
     if (s == null) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border16(Palette.Line).padding(vertical = 12.dp, horizontal = 14.dp)

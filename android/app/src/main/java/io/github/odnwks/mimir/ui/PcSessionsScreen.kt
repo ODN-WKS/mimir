@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -115,11 +119,19 @@ fun PcSessionsScreen(
         // The PC's processor, memory and graphics, first (0.09 items 6 and 12), while it is there.
         // The other PCs follow. With any, the cards scroll within half the screen, so the list below stays in reach.
         if (state.pc.online && (state.pcStats != null || state.otherPcs.isNotEmpty())) {
+            val cardsScroll = rememberScrollState()
             val bounded = if (state.otherPcs.isEmpty()) Modifier
-            else Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp / 2).dp).verticalScroll(rememberScrollState())
-            Column(bounded.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.pcStats?.let { PcMeters(it) }
-                OtherPcMeters(state)
+            else Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp / 2).dp).verticalScroll(cardsScroll)
+            Box {
+                Column(bounded.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.pcStats?.let { PcMeters(it) }
+                    OtherPcMeters(state)
+                }
+                // Drawn over the bottom edge, so nothing moves when it comes or goes. maxValue is
+                // Int.MAX_VALUE until the cards are measured: no sign flashes on the first frame.
+                if (state.otherPcs.isNotEmpty() && cardsScroll.maxValue != Int.MAX_VALUE && cardsScroll.canScrollForward) {
+                    MoreBelow(Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
         // Under the connection line, where it is seen first (not below a long list).
@@ -159,6 +171,17 @@ fun PcSessionsScreen(
         }
         NeedsYouBar(state.needsYou.size, { nav.open(Screen.NeedsYou) }, Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp))
     }
+}
+
+/** More cards are below: a fade with a small down arrow. Takes no touches; hidden from screen readers. */
+@Composable
+private fun MoreBelow(modifier: Modifier) {
+    Box(
+        modifier.fillMaxWidth().height(28.dp)
+            .background(Brush.verticalGradient(listOf(Palette.Ground.copy(alpha = 0f), Palette.Ground)))
+            .clearAndSetSemantics { testTag = "more-pcs-below" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Glyphs.Down, null, tint = Palette.TextDim, modifier = Modifier.size(20.dp)) }
 }
 
 /** Opens a session: an idle or ended one becomes a task, one working elsewhere is followed live. */

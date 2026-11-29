@@ -63,13 +63,13 @@ class P50OtherPcsTest {
     private fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getBoundsInRoot().top
 
     private fun bothAreShownUnderThisPc() {
-        for (t in listOf("THIS PC", "Workshop PC", cpuLine, "8 of 32 GB", gpuLine, "Attic PC", "Not reachable")) {
+        for (t in listOf("THIS PC", "WORKSHOP PC", cpuLine, "8 of 32 GB", gpuLine, "ATTIC PC", "Not reachable")) {
             compose.onNodeWithText(t, useUnmergedTree = true).assertIsDisplayed()
         }
-        assertTrue(top("THIS PC") < top("Workshop PC"))
-        assertTrue(top("Workshop PC") < top(cpuLine))
-        assertTrue(top(cpuLine) < top("Attic PC"))
-        assertTrue(top("Attic PC") < top("Not reachable"))
+        assertTrue(top("THIS PC") < top("WORKSHOP PC"))
+        assertTrue(top("WORKSHOP PC") < top(cpuLine))
+        assertTrue(top(cpuLine) < top("ATTIC PC"))
+        assertTrue(top("ATTIC PC") < top("Not reachable"))
         // The main PC's rows and the online one's; the unreachable one has none.
         for (label in listOf("Processor", "PC memory (RAM)", "Graphics")) compose.onAllNodesWithText(label, useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithContentDescription("Processor, $cpuLine").assertExists()
@@ -91,7 +91,7 @@ class P50OtherPcsTest {
     private fun onlyTheMainPc() {
         compose.onNodeWithText("THIS PC").assertIsDisplayed()
         compose.onAllNodesWithText("Processor", useUnmergedTree = true).assertCountEquals(1)
-        compose.onNodeWithText("Workshop PC").assertDoesNotExist()
+        compose.onNodeWithText("WORKSHOP PC").assertDoesNotExist()
         compose.onNodeWithText("Not reachable").assertDoesNotExist()
     }
 
@@ -106,8 +106,8 @@ class P50OtherPcsTest {
     }
 
     private fun noOtherCard() {
-        compose.onNodeWithText("Workshop PC").assertDoesNotExist()
-        compose.onNodeWithText("Attic PC").assertDoesNotExist()
+        compose.onNodeWithText("WORKSHOP PC").assertDoesNotExist()
+        compose.onNodeWithText("ATTIC PC").assertDoesNotExist()
         compose.onNodeWithText("Not reachable").assertDoesNotExist()
     }
 
@@ -143,8 +143,8 @@ class P50OtherPcsTest {
             assertTrue("past the edge: $text", box.left >= 0.dp && box.right <= 320.dp)
             return results.single()
         }
-        assertEquals(1, layout(name).lineCount)
-        for (t in listOf(cpuLine, gpuLine, "8 of 32 GB", "Attic PC", "Not reachable", "Processor", "Graphics")) {
+        assertEquals(1, layout(name.uppercase()).lineCount)
+        for (t in listOf(cpuLine, gpuLine, "8 of 32 GB", "ATTIC PC", "Not reachable", "Processor", "Graphics")) {
             val r = layout(t)
             for (i in 0 until r.lineCount) {
                 val w = r.getLineRight(i) - r.getLineLeft(i)
