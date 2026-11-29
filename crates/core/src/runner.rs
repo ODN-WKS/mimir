@@ -1301,6 +1301,27 @@ impl Runner {
         }
     }
 
+    /// "Answer online instead" before anything was done: the same task
+    /// moves to `model` and its first message is asked again there, once,
+    /// without a second copy in the conversation. What the PC's model was
+    /// still writing ends quietly (the person did not stop anything), and
+    /// the task says `note`.
+    pub fn answer_here_instead(&mut self, id: &str, model: Option<String>, note: &str) {
+        let Some(i) = self.index(id) else { return };
+        let l = &mut self.tasks[i];
+        while let Some(p) = l.asks.pop_front() {
+            p.answer(Answer::Halted);
+        }
+        l.task.live.clear();
+        l.task.drop_note(BACKGROUND_NOTE);
+        l.background = false;
+        self.kill_after.retain(|(t, _)| t != id);
+        self.resend.retain(|(t, _, _, _)| t != id);
+        self.hand_to(id, model, crate::task::WHY_PICKED);
+        self.note(id, note);
+        self.resume(id);
+    }
+
     /// A task that followed a session running elsewhere, whose Claude Code
     /// the owner ended: it reads Stopped, with `note`.
     pub fn stopped_elsewhere(&mut self, id: &str, note: &str) {

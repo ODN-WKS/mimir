@@ -2424,12 +2424,20 @@ impl Service {
                 ok
             }
             Call::ContinueOnClaude { task } => {
-                let id = self.carry_on_fresh(
-                    &task,
-                    Some(crate::auto::Style::Efficient.value().into()),
-                    false,
-                    "Carried on in a new task online.",
-                )?;
+                let online = Some(crate::auto::Style::Efficient.value().into());
+                let Some(l) = self.task(&task) else {
+                    return Err("That task is gone.".into());
+                };
+                // Nothing done yet: the same chat answers online, so the
+                // first message is never answered in two chats (P54).
+                if !did_work(&l.task) {
+                    self.runner
+                        .answer_here_instead(&task, online, "Answered online from here.");
+                    self.touched.insert(task.clone());
+                    return Ok(json!(task));
+                }
+                let id =
+                    self.carry_on_fresh(&task, online, false, "Carried on in a new task online.")?;
                 Ok(json!(id))
             }
             Call::StartFresh {
@@ -3176,10 +3184,7 @@ impl Service {
             return Err("That task is gone.".into());
         };
         let t = &l.task;
-        let did_work = t
-            .entries
-            .iter()
-            .any(|e| matches!(e, Entry::Claude(_) | Entry::Step(_)));
+        let did_work = did_work(t);
         let first = t.entries.iter().find_map(|e| match e {
             Entry::You(x) => Some(x.clone()),
             _ => None,
@@ -6404,6 +6409,13 @@ pub fn pc_name(settings: &Settings) -> String {
     std::fs::read_to_string("/etc/hostname")
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
+}
+
+/// Something was done in `t` already: an answer or a step.
+fn did_work(t: &crate::task::Task) -> bool {
+    t.entries
+        .iter()
+        .any(|e| matches!(e, Entry::Claude(_) | Entry::Step(_)))
 }
 
 /// `mimir service`: the service as its own process, until systemd
