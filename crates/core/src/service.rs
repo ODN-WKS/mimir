@@ -2431,6 +2431,11 @@ impl Service {
                 // Nothing done yet: the same chat answers online, so the
                 // first message is never answered in two chats (P54).
                 if !did_work(&l.task) {
+                    // Already online (a second tap, or a screen not yet
+                    // updated): the answer on its way is left alone.
+                    if !crate::models::is_free(l.task.model.as_deref()) {
+                        return Ok(json!(task));
+                    }
                     self.runner
                         .answer_here_instead(&task, online, "Answered online from here.");
                     self.touched.insert(task.clone());

@@ -526,3 +526,31 @@ fn e_on_your_pc_until_online_is_back_is_cleared() {
     let kept = kept.iter().find(|t| t.id == id).expect("not kept");
     assert!(kept.ran_out.is_none(), "kept as on the PC's model");
 }
+
+#[test]
+fn f_a_second_tap_does_nothing() {
+    let Some(h) = home("f") else { return };
+    h.play("run-1.jsonl", "live.jsonl");
+    h.play("run-2.jsonl", "live.jsonl");
+    // The online answer starts but holds until let on.
+    h.hold(1);
+    let id = h.phone_chat();
+    let mut st = h.service();
+    until(&mut st, "the phone's chat", |s| {
+        s.tasks.iter().any(|v| v.task.id == id)
+    });
+    assert_eq!(continue_online(&mut st, &id), id);
+    until(&mut st, "the online answer starting", |s| {
+        s.tasks.iter().any(|v| v.task.id == id && v.busy())
+    });
+    assert_eq!(continue_online(&mut st, &id), id, "the second tap");
+    h.let_on();
+    online_answer(&mut st, &id);
+    let t = task(&st, &id);
+    assert!(!matches!(t.status, Status::Stopped));
+    let said = notes(t).iter().filter(|n| *n == NEW_NOTE).count();
+    assert_eq!(said, 1, "{:?}", notes(t));
+    let sent = h.sent();
+    assert_eq!(places(&sent, FIRST).len(), 1, "{sent:?}");
+    assert_eq!(h.run_models().len(), 1, "{:?}", h.run_models());
+}
