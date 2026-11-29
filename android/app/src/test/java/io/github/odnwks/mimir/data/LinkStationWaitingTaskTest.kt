@@ -80,10 +80,11 @@ class LinkStationWaitingTaskTest {
     }
 
     private lateinit var vaultFile: File
+    private var vaultName = "link.vault"
     private fun vault() = Vault(File(vaultFile.path), Plain(), { ByteArray(32) }, tries = 1, pause = {})
 
     private fun station(link: FakeLink, model: String = "auto", recordDir: File? = null): LinkStation {
-        vaultFile = File(tmp.root, "link.vault")
+        vaultFile = File(tmp.root, vaultName)
         val v = vault()
         v.save(v.load().copy(pcId = "pc-1", pcName = "Test PC"))
         return LinkStation(vault(), "0.21", relays = false, hints = emptyList(), secure = { true }, api = link,
@@ -445,6 +446,112 @@ class LinkStationWaitingTaskTest {
         assertTrue(until { newTaskCalls(link).size == 1 })
         assertEquals("opus", org.json.JSONObject(newTaskCalls(link).single().second).getJSONObject("NewTask").getString("model"))
         assertTrue("never a SetModel for the phone's name", link.callsOf("{\"SetModel\"").isEmpty())
+        st.close()
+    }
+
+    /**
+     * QA verify-reliable-2 finding 1: the screen can still show the waiting task, under the phone's own name for it,
+     * when the PC has already made the task. A reply typed then must go to the real task.
+     */
+    @Test fun aReplyTypedAsTheWaitingTaskStartsGoesToTheRealTask() {
+        val link = FakeLink(); val st = away(link)
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        link.ready()
+        assertTrue(until { newTaskCalls(link).size == 1 })
+        link.reply(newTaskCalls(link).single().first, "\"real-1\"")
+        assertTrue("answered", until { waitingIds().isEmpty() })
+        assertTrue("taken", st.reply(id, "and the pots too", typed = true))
+        assertTrue("sent", until { sendCalls(link).size == 1 })
+        Thread.sleep(300)
+        assertEquals("once", 1, sendCalls(link).size)
+        assertEquals("real-1", sendOf(sendCalls(link).single().second).getString("task"))
+        assertEquals("kept until the PC has it", "real-1", vault().load().replies.single().second)
+        st.close()
+    }
+
+    /** The same moment for a spoken reply. */
+    @Test fun aRecordingMadeAsTheWaitingTaskStartsGoesToTheRealTask() {
+        val link = FakeLink(); link.held = link.held + "{\"Listen\""
+        val st = away(link, recordDir = tmp.newFolder("rec"))
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        link.ready()
+        assertTrue(until { newTaskCalls(link).size == 1 })
+        link.reply(newTaskCalls(link).single().first, "\"real-1\"")
+        assertTrue("answered", until { waitingIds().isEmpty() })
+        st.keepRecording(id, ByteArray(64), 3)
+        assertTrue("no Whisper words: ${notes(st)}", notes(st).none { "Whisper" in it })
+        assertEquals("real-1", vault().load().recordings.single().second)
+        assertTrue(until { listenCalls(link).size == 1 })
+        link.reply(listenCalls(link).single().first, "\"and the pots too\"")
+        assertTrue(until { sendCalls(link).size == 1 })
+        assertEquals("real-1", sendOf(sendCalls(link).single().second).getString("task"))
+        st.close()
+    }
+
+    /** Replies typed on another thread while the PC's answer lands, 30 times over. */
+    @Test fun repliesTypedWhileTheTaskStartsNeverGoToThePhonesOwnId() {
+        var toPhoneId = 0
+        var typed = 0
+        val wrong = ArrayList<String>()
+        repeat(30) { round ->
+            vaultName = "link-$round.vault"
+            val link = FakeLink(); val st = away(link)
+            val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+            link.ready()
+            assertTrue(until { newTaskCalls(link).size == 1 })
+            val go = java.util.concurrent.CountDownLatch(1)
+            val said = ArrayList<String>()
+            val typer = Thread {
+                go.await()
+                val end = System.currentTimeMillis() + 2000
+                // Only while the screen would still show the waiting task with its box (as the screen reads it).
+                while (System.currentTimeMillis() < end && st.state.value.task(id)?.waitingToStart == true) {
+                    val words = "r$round-${said.size}"
+                    if (st.reply(id, words, typed = true)) said += words
+                    Thread.sleep(1)
+                }
+            }
+            typer.start(); go.countDown()
+            Thread.sleep(15L + round % 12)
+            link.reply(newTaskCalls(link).single().first, "\"real-1\"")
+            typer.join()
+            until(3_000) { sendCalls(link).size >= said.size }
+            Thread.sleep(300)
+            val sends = sendCalls(link).map { sendOf(it.second) }
+            typed += said.size
+            toPhoneId += sends.count { it.getString("task").startsWith("t-") }
+            val went = sends.filter { it.getString("task") == "real-1" }.map { it.getString("text") }
+            if (went.sorted() != said.sorted()) wrong += "round $round: typed ${said.size}, sent to the real task ${went.size} (${went.toSet().size} different)"
+            st.close()
+        }
+        assertTrue("something was typed", typed > 0)
+        assertEquals("Sends to the phone's own id, of $typed typed", 0, toPhoneId)
+        assertEquals("every typed reply once to the real task", emptyList<String>(), wrong)
+    }
+
+    /** QA verify-reliable-2 finding 2: Ok with no task id. Nothing goes to the phone's own id; the words stay, as not sent. */
+    @Test fun aTaskThePcAcceptedWithoutAnIdKeepsItsRepliesAsNotSent() {
+        val link = FakeLink(); val st = away(link)
+        val id = st.startTask("Water the beds", "Garden planner", incognito = false)
+        assertTrue(st.reply(id, "and the pots too", typed = true))
+        link.ready()
+        assertTrue(until { newTaskCalls(link).size == 1 })
+        link.reply(newTaskCalls(link).single().first, "null")
+        assertTrue("shown as not started", until { st.state.value.task(id)?.failedWhy?.isNotEmpty() == true })
+        assertTrue("a later reply is taken", st.reply(id, "and the shed", typed = true))
+        Thread.sleep(300)
+        assertTrue("nothing sent: ${sendCalls(link)}", sendCalls(link).isEmpty())
+        val under = st.state.value.task(id)!!.messages.drop(1)
+        assertEquals(listOf("and the pots too", "and the shed"), under.map { it.text })
+        assertTrue("shown as not sent", under.all { it.failedWhy.isNotEmpty() })
+        assertEquals("words kept", 2, vault().load().replies.size)
+        assertEquals("not asked again by itself", 1, newTaskCalls(link).size)
+        // Try again: the task and its replies go together.
+        st.retryWaitingTask(id)
+        assertTrue(until { newTaskCalls(link).size == 2 })
+        link.reply(newTaskCalls(link).last().first, "\"real-1\"")
+        assertTrue(until { sendCalls(link).size == 2 })
+        assertTrue(sendCalls(link).all { sendOf(it.second).getString("task") == "real-1" })
         st.close()
     }
 }

@@ -163,8 +163,21 @@ class LinkStation(
     private val ideas = HashMap<String, List<String>>()
     private var projects: List<Pair<String, String>> = projectStore.load()
     private var lastProject: String? = null
-    /** Tasks started here: the name the screen opened on → the PC's task id ("" if it failed). */
+    /** Tasks started here: the name the screen opened on → the PC's task id ("" if it gave none). */
     private val started = HashMap<String, String>()
+
+    /** The PC's id for [taskId], when it is this phone's own name for a task that has started. Call under [lock]. */
+    private fun realId(taskId: String): String = started[taskId]?.takeIf { it.isNotEmpty() } ?: taskId
+
+    /**
+     * Words for [id] are kept on this phone until the PC has them: its task is still waiting here, is an everyday task,
+     * or was just started from here and the PC's copy hasn't arrived. Never a Whisper (PHD-11). Call under [lock].
+     */
+    private fun mayKeep(id: String): Boolean =
+        data.newTasks.any { it.id == id } || Expiry.mayWait(tasks[id]) || (tasks[id] == null && started.containsValue(id))
+
+    /** This phone's own name for a task that isn't waiting here any more: the PC doesn't know it. Call under [lock]. */
+    private fun unknownToPc(id: String): Boolean = id.startsWith(PHONE_TASK) && data.newTasks.none { it.id == id }
     private val chat = ArrayList<ChatEntry>()
     /** The chat as last kept in the vault (its hash), so it's saved only when it changed. */
     private var savedChat = 0
@@ -1152,21 +1165,30 @@ class LinkStation(
         val held = PendingAttachments.held(pictures, files)
         if (text.isBlank() && held.isEmpty) return false
         val id = "s-${UUID.randomUUID()}"
-        io.github.odnwks.mimir.alerts.OutsideTasks.mine(taskId)
+        // The screen can still use this phone's own name for a task the PC has made meanwhile.
+        val (first, keep) = synchronized(lock) { realId(taskId).let { it to mayKeep(it) } }
+        io.github.odnwks.mimir.alerts.OutsideTasks.mine(first)
         // A Whisper's words are never kept on the phone to wait: sent now, or not at all (PHD-11).
         // A task still waiting on this phone to start takes replies too: they wait with it (owner, 2026-11-27 09:14).
-        if (!Expiry.mayWait(synchronized(lock) { tasks[taskId] }) && synchronized(lock) { data.newTasks.none { it.id == taskId } }) {
-            val sent = synchronized(lock) { connected } && call(Wire.send(taskId, text, id, held.pictures, held.files, mine)) { _, err -> if (err != null) note(err) }
+        if (!keep) {
+            if (first.startsWith(PHONE_TASK)) { note(TASK_GONE); return false }
+            val sent = synchronized(lock) { connected } && call(Wire.send(first, text, id, held.pictures, held.files, mine)) { _, err -> if (err != null) note(err) }
             if (!sent) note("Your PC is away: this Whisper can't wait. Send it again when your PC is back.")
             return sent
         }
         // Pictures and files wait on this phone with the words; if they can't be kept, the message isn't taken (the box keeps them).
         if (!attachments.keep(id, held)) { note("The pictures or files couldn't be saved on this phone. Free up some space, then send again."); return false }
+        // Looked up again and saved under one lock: the task may have started while the pictures were kept.
         val now = synchronized(lock) {
-            data = data.copy(replies = data.replies + Triple(id, taskId, text), typed = if (mine) data.typed + id else data.typed)
-            saveData()
-            connected
+            val to = realId(taskId)
+            if (unknownToPc(to)) null else {
+                data = data.copy(replies = data.replies + Triple(id, to, text), typed = if (mine) data.typed + id else data.typed)
+                if (data.newTasks.any { it.id == to && it.failed == NO_TASK_ID }) failedReplies[id] = NO_TASK_ID
+                saveData()
+                connected
+            }
         }
+        if (now == null) { attachments.drop(id); note(TASK_GONE); return false }
         publish()
         if (now) Thread({ flushReplies(); publish() }, "mimir-reply").start()
         return true
@@ -1207,10 +1229,19 @@ class LinkStation(
     /** Sends the task replies waiting on this phone, oldest first. */
     private fun flushReplies() {
         val waiting = synchronized(lock) { data.replies.takeIf { connected } } ?: return
-        for ((id, task, text) in waiting) {
-            if (synchronized(lock) { id in failedReplies }) continue
-            // Its task is still waiting on this phone: it goes once the PC has made the task (flushNewTasks moves it there).
-            if (synchronized(lock) { data.newTasks.any { it.id == task } }) continue
+        for ((id, _, text) in waiting) {
+            // Its task as it is now, not as listed above: it may have started meanwhile, or the reply been removed.
+            val task = synchronized(lock) {
+                val to = data.replies.firstOrNull { it.first == id }?.second?.let { realId(it) }
+                when {
+                    to == null || id in failedReplies -> null
+                    // Its task is still waiting on this phone: it goes once the PC has made the task (flushNewTasks moves it there).
+                    data.newTasks.any { it.id == to } -> null
+                    // Never sent to a name only this phone knows: the PC would drop the words and answer Ok.
+                    unknownToPc(to) -> { failedReplies[id] = TASK_GONE; null }
+                    else -> to
+                }
+            } ?: continue
             // Kept until the PC answers; a link that went away leaves it for the next connect.
             // Read before anything goes: pictures that can't be read back never leave the message without them.
             val held = attachments.read(id)
@@ -1245,19 +1276,24 @@ class LinkStation(
      */
     override fun keepRecording(taskId: String?, wav: ByteArray, seconds: Int) {
         // A Whisper's recording is never kept on the phone (PHD-11). A task still waiting here to start keeps it, like a typed reply.
-        if (taskId != null && !Expiry.mayWait(synchronized(lock) { tasks[taskId] }) && synchronized(lock) { data.newTasks.none { it.id == taskId } }) {
-            return note("Your PC is away: this Whisper can't wait. Say it again when your PC is back.")
+        val (first, keep) = synchronized(lock) { taskId?.let { realId(it) }.let { it to (it == null || mayKeep(it)) } }
+        if (!keep) {
+            return note(if (first.orEmpty().startsWith(PHONE_TASK)) TASK_GONE else "Your PC is away: this Whisper can't wait. Say it again when your PC is back.")
         }
         val dir = recordDir ?: return note("The recording couldn't be saved on this phone. Free up some space, then say it again.")
         val id = (if (taskId == null) "m-" else "s-") + UUID.randomUUID()
         val ok = runCatching { dir.mkdirs(); java.io.File(dir, "$id.wav").writeBytes(wav) }.isSuccess
         if (!ok) return note("The recording couldn't be saved on this phone. Free up some space, then say it again.")
         val now = synchronized(lock) {
-            data = data.copy(recordings = data.recordings + Triple(id, taskId.orEmpty(), seconds))
-            saveData()
-            if (taskId == null) chat += ChatEntry.Mine(id, recordingWords(seconds), Filing(FilingKind.Waiting, ""))
-            connected
+            val to = taskId?.let { realId(it) }
+            if (to != null && unknownToPc(to)) null else {
+                data = data.copy(recordings = data.recordings + Triple(id, to.orEmpty(), seconds))
+                saveData()
+                if (to == null) chat += ChatEntry.Mine(id, recordingWords(seconds), Filing(FilingKind.Waiting, ""))
+                connected
+            }
         }
+        if (now == null) { java.io.File(dir, "$id.wav").delete(); return note(TASK_GONE) }
         publish()
         if (now) Thread({ flushRecordings(); publish() }, "mimir-recording").start()
     }
@@ -1283,7 +1319,10 @@ class LinkStation(
                             data = data.copy(outbox = data.outbox + (id to text))
                             if (i >= 0) chat[i] = ChatEntry.Mine(id, text, Filing(FilingKind.Waiting, ""))
                         }
-                    } else if (kept != null && !text.isNullOrBlank()) data = data.copy(replies = data.replies + Triple(id, task, text))
+                    } else if (kept != null && !text.isNullOrBlank()) {
+                        data = data.copy(replies = data.replies + Triple(id, task, text))
+                        if (data.newTasks.any { it.id == task && it.failed == NO_TASK_ID }) failedReplies[id] = NO_TASK_ID
+                    }
                     saveData()
                 }
             }
@@ -1437,7 +1476,7 @@ class LinkStation(
         // The screen opens on this name at once and becomes the real task when the PC answers.
         // The task is kept on this phone first: started while the PC is away, it waits and starts
         // once (the id is what the PC dedupes on, so a resend never makes a second task).
-        val pending = "t-${UUID.randomUUID()}"
+        val pending = "$PHONE_TASK${UUID.randomUUID()}"
         // Pictures and files wait on this phone with the words; if they can't be kept, the task isn't started (the box keeps them).
         if (!attachments.keep(pending, PendingAttachments.held(pictures, files))) {
             startWhy = "The pictures or files couldn't be saved on this phone. Free up some space, then try again."
@@ -1480,20 +1519,27 @@ class LinkStation(
                 }
                 delivery.start(w.id, { cb -> call(Wire.newTask(w.project, w.text, w.id, w.model, w.plan, w.rules, held.pictures, held.files, w.effort, w.typed), cb) }) { ok, err ->
                     synchronized(lock) {
-                        if (err == null) {
+                        val real = (ok as? String).orEmpty()
+                        // With no task id, words typed under it have nowhere to go: handled below.
+                        val under = data.replies.any { it.second == w.id } || data.recordings.any { it.second == w.id }
+                        if (err == null && (real.isNotEmpty() || !under)) {
                             attachments.drop(w.id)
                             data = data.copy(newTasks = data.newTasks.filterNot { it.id == w.id })
-                            started[w.id] = (ok as? String).orEmpty()
+                            started[w.id] = real
                             // Replies typed while it waited belong to the real task now (saved with it, so a restart keeps them there).
-                            (ok as? String)?.takeIf { it.isNotEmpty() }?.let { real ->
+                            if (real.isNotEmpty()) {
                                 data = data.copy(
                                     replies = data.replies.map { r -> if (r.second == w.id) r.copy(second = real) else r },
                                     recordings = data.recordings.map { r -> if (r.second == w.id) r.copy(second = real) else r },
                                 )
                             }
                             // The effort it started with shows on its chip (the PC doesn't send a task's effort back).
-                            w.effort?.let { e -> chosenEfforts[w.id] = e; (ok as? String)?.takeIf { it.isNotEmpty() }?.let { chosenEfforts[it] = e } }
-                            (ok as? String)?.takeIf { it.isNotEmpty() }?.let { gotItAt[it] = System.currentTimeMillis() }
+                            w.effort?.let { e -> chosenEfforts[w.id] = e; if (real.isNotEmpty()) chosenEfforts[real] = e }
+                            if (real.isNotEmpty()) gotItAt[real] = System.currentTimeMillis()
+                        } else if (err == null) {
+                            // Ok with no task id and words typed under it: it all stays, shown as not sent.
+                            data = data.copy(newTasks = data.newTasks.map { if (it.id == w.id) it.copy(failed = NO_TASK_ID, typed = false) else it })
+                            data.replies.filter { it.second == w.id }.forEach { failedReplies[it.first] = NO_TASK_ID }
                         } else {
                             // The PC said no: the task stays, with its words, to try again or remove.
                             data = data.copy(newTasks = data.newTasks.map { if (it.id == w.id) it.copy(failed = err, typed = false) else it })
@@ -1529,6 +1575,8 @@ class LinkStation(
         val now = synchronized(lock) {
             if (data.newTasks.none { it.id == taskId }) return
             data = data.copy(newTasks = data.newTasks.map { if (it.id == taskId) it.copy(failed = "") else it }); saveData()
+            // What was typed under it goes with it again.
+            data.replies.filter { it.second == taskId }.forEach { failedReplies.remove(it.first) }
             connected
         }
         publish()
@@ -2266,6 +2314,10 @@ internal fun personChanged(earlier: String?, now: String): Boolean =
 /** Said when the pictures or files kept for a message can't be read back: nothing is sent without them, the words stay. */
 internal const val UNREADABLE_PICTURES = "The pictures or files kept for this message couldn't be read, so it wasn't sent. Your words are kept: remove it and send again."
 internal const val OWNER_PERSON = "owner"
+/** How this phone's own name for a task it hasn't been given by the PC begins (the PC's ids never do). */
+internal const val PHONE_TASK = "t-"
+internal const val TASK_GONE = "That task isn't here any more, so this wasn't sent. Send it in a new task."
+internal const val NO_TASK_ID = "Your PC didn't say which task this is. Check your PC before sending again."
 
 /** Said once when the PC's owner takes Online away from this phone's person while it was chosen. */
 internal const val ONLINE_WITHDRAWN = "Your PC's owner turned off Online for you, so your PC's model answers now."
