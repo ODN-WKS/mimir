@@ -145,8 +145,8 @@ pub fn update_ready(version: &str) -> String {
     format!("Version {version} is ready.")
 }
 pub const UPDATE_NOW: &str = "Update now";
-pub const SWITCH_WHY: &str = "This copy was installed from a file, so it can't update by itself.";
-pub const SWITCH_BUTTON: &str = "Switch to automatic updates";
+pub const SWITCH_WHY: &str = mimir_core::update::NOT_FROM_SOURCE;
+pub const SWITCH_BUTTON: &str = "Move to Mímir's source";
 pub const SWITCH_CONFIRM: &str = "Mímir will update like your other apps from now on. \
     Your chats and settings stay. Mímir will need a restart.";
 pub const SWITCH_YES: &str = "Yes, switch";

@@ -10,7 +10,9 @@
 # puts it on the public repo's gh-pages branch (/flatpak/); --draft and --dry-run don't.
 # Test hooks (tools/release-test.sh only): MIMIR_RELEASE_REPO, MIMIR_RELEASE_CACHE,
 # MIMIR_PAGES_REMOTE, MIMIR_GPG_HOME, MIMIR_RELEASE_PREBUILT (a folder with a stand-in
-# Flatpak build folder, "build", instead of a real build).
+# Flatpak build folder, "build", instead of a real build), MIMIR_WAIT_URL (the address
+# --publish waits on instead of the public source), MIMIR_WAIT_EVERY and MIMIR_WAIT_FOR
+# (seconds between tries and in all; 30 and 900).
 # Release files: Mimir-<version>.flatpak (PC, offline file), mimir-<version>.apk (phone),
 # mimir.flatpakrepo and io.github.odnwks.Mimir.flatpakref (add the source / install from it),
 # SHA256SUMS, manifest.json, and a .sig for the Flatpak and the manifest.
@@ -229,10 +231,24 @@ if [ "$state" = true ]; then
     gh release delete "v$v" --repo "$repo" --yes
 fi
 # The Flatpak source goes live first (only on --publish), so "Update now" finds the version
-# the update list announces.
+# the update list announces. The website's copy can lag by some minutes, so the release
+# (which announces it) is made only once the public address really serves this build.
 if [ -z "$flag" ]; then
     tools/release-repo.sh publish "$fp_repo" "${MIMIR_PAGES_REMOTE:-https://github.com/$repo.git}" ||
         fail "The Flatpak source could not be put on GitHub Pages."
+    wait_url="${MIMIR_WAIT_URL:-$source_url}"
+    every="${MIMIR_WAIT_EVERY:-30}"
+    until_=$((SECONDS + ${MIMIR_WAIT_FOR:-900}))
+    try=1
+    say "Waiting until $wait_url serves Mímir $v..."
+    until tools/release-repo.sh served "$fp_repo" "$wait_url" stable >&2; do
+        say "Try $try: not there yet."
+        [ "$SECONDS" -lt "$until_" ] ||
+            fail "The public source still does not serve Mímir $v. No release was made. Run this again later."
+        sleep "$every"
+        try=$((try + 1))
+    done
+    say "Try $try: the public source serves Mímir $v."
 fi
 # shellcheck disable=SC2086
 gh release create "v$v" --repo "$repo" $flag --target "$head" --title "Mímir $v" \

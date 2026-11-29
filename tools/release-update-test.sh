@@ -4,7 +4,8 @@
 # signing key, and is removed at the end. Never touches the installed Mímir.
 #   tools/release-update-test.sh
 # Steps: build a signed repo (0.01-test) and serve it on localhost; install the offline
-# file (bundle); the app's own "Switch to automatic updates" code moves it onto the source;
+# file (bundle); the app's own "Move to Mímir's source" code moves it onto the source, past a
+# switched-off source of the same name;
 # a 0.02-test is published; `flatpak update` and the app's own "Update now" code pick it up;
 # older versions are pruned to the last three.
 set -euo pipefail
@@ -44,6 +45,10 @@ flatpak install --user -y --noninteractive "$T/Mimir-0.01-test.flatpak" >/dev/nu
 [ "$(flatpak run --user "$id")" = "version 0.01-test" ] || bad "the file install did not run"
 ok "installed from the offline file (0.01-test)"
 
+# A source with Mímir's name that is switched off (left by an earlier try): the switch
+# must replace it, since nothing can be installed from it.
+flatpak remote-add --user --disable --from mimir "$T/files/mimir.flatpakrepo" >/dev/null
+
 export MIMIR_FLATPAK_VERBOSE=1
 export MIMIR_REPO_FILE_URL="http://127.0.0.1:$port/flatpak-files/mimir.flatpakrepo"
 mkdir -p "$T/srv/flatpak-files"; cp "$T/files/mimir.flatpakrepo" "$T/srv/flatpak-files/"
@@ -63,7 +68,13 @@ o="$(flatpak info --user --show-origin "$id")"; [ "$o" = mimir ] || { tail -15 "
 [ "$(flatpak run --user "$id")" = "version 0.01-test" ] || bad "the app did not survive the switch"
 ok "the app's own switch moved it onto the source, and it still runs"
 
+cp -a "$T/repo" "$T/old-repo"
 app 0.02-test
+# What release.sh waits for: the address serving the newest build, not an older copy.
+"$R" served "$T/repo" "http://127.0.0.1:$port/flatpak/" || bad "the served source was not seen as the newest"
+ln -s "$T/old-repo" "$T/srv/old"
+! "$R" served "$T/repo" "http://127.0.0.1:$port/old/" || bad "an older copy was taken for the newest"
+ok "the release wait's question tells the new build from an older copy, over the web"
 [ "$(flatpak remote-ls --user --updates --columns=application mimir | head -1)" = "$id" ] ||
     bad "Flatpak does not see 0.02-test as an update"
 ok "the software centre's check sees the new version"

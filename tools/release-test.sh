@@ -169,13 +169,54 @@ grep -q "already published" "$T/out" || bad "a published release: no reason give
 [ "$(grep '^auth switch' "$T/gh/calls" | tail -1)" = "auth switch --user tester" ] || bad "failed run didn't switch back"
 ok "a published release is never replaced, and the account is switched back on failure"
 
+# --publish waits until the public source serves the build; here a folder stands in for it.
+export MIMIR_WAIT_URL="file://$T/served/" MIMIR_WAIT_EVERY=1 MIMIR_WAIT_FOR=60
+ln -s "$repo_dir" "$T/served"
 reset
 run --publish || bad "publish failed"
 [ "$(cat "$T/gh/state")" = published ] || bad "publish left a draft"
 git --git-dir="$T/origin.git" ls-tree -r --name-only gh-pages | grep -qx flatpak/summary &&
     git --git-dir="$T/origin.git" ls-tree -r --name-only gh-pages | grep -qx flatpak/summary.sig ||
     bad "publish did not put the signed Flatpak source on the gh-pages branch"
+grep -q "Try 1: the public source serves Mímir 9.1" "$T/out" || bad "publish did not ask the public source first"
 ok "publish: a live release, and the signed Flatpak source on the gh-pages branch"
+
+# The source shows the old build at first, then the new one: the wait ends right then.
+cp -a "$repo_dir" "$T/old-source"
+ln -sfn "$T/old-source" "$T/served"
+reset
+: > "$T/out"
+( for _ in $(seq 600); do
+      if grep -q "^Try 2: not there yet" "$T/out" 2>/dev/null; then
+          [ ! -s "$T/gh/assets/manifest.json" ] || : > "$T/early"
+          ln -sfn "$repo_dir" "$T/served"; exit 0
+      fi
+      sleep 0.2
+  done ) &
+watch=$!
+run --publish || bad "publish with a late source failed"
+wait "$watch"
+[ ! -e "$T/early" ] || bad "the release was made before the source served the build"
+last="$(sed -n 's/^Try \([0-9]*\): the public source serves.*/\1/p' "$T/out")"
+[ -n "$last" ] && [ "$last" -ge 3 ] && [ "$last" -le 5 ] || bad "the wait did not end when the source showed the new version (try '$last')"
+grep -q "^Try 1: not there yet" "$T/out" || bad "the tries are not in the log"
+[ "$(cat "$T/gh/state")" = published ] || bad "no release after the wait"
+ok "publish waits, says each try, and releases as soon as the source shows the new version"
+
+ln -sfn "$T/old-source" "$T/served"
+reset
+MIMIR_WAIT_FOR=3 run --publish && bad "released although the source never showed the new version"
+grep -q "still does not serve Mímir 9.1. No release was made" "$T/out" || bad "never served: no plain reason"
+grep -q "release create" "$T/gh/calls" && bad "never served: a release was created"
+[ "$(cat "$T/gh/state")" = none ] || bad "never served: a release exists"
+[ "$(grep '^auth switch' "$T/gh/calls" | tail -1)" = "auth switch --user tester" ] || bad "never served: didn't switch back"
+ok "a source that never shows the new version: a plain message and no release"
+
+reset
+run --draft || bad "draft with an old source failed"
+grep -qE "Waiting until|^Try [0-9]" "$T/out" && bad "a draft waited for the public source"
+[ "$(cat "$T/gh/state")" = draft ] || bad "no draft was made"
+ok "a draft does not wait"
 
 echo changed >> "$R/crates/ui/src/release-key.pub"
 reset

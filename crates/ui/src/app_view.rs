@@ -186,6 +186,11 @@ impl AppPanel {
                     }
                     UpdateState::RestartNeeded(version)
                 }
+                // The source went off while Mímir was open: offer the move.
+                Err(e) if !switch && e == update::NOT_FROM_SOURCE => {
+                    *origin.lock().unwrap() = Origin::File;
+                    UpdateState::Available(version)
+                }
                 Err(e) => UpdateState::UpdateFailed(version, e, switch),
             };
             ctx.request_repaint();

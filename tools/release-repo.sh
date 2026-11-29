@@ -8,6 +8,8 @@
 #                                                    writes mimir.flatpakrepo + the .flatpakref
 #   tools/release-repo.sh verify <repo> [branch]      signature, summary and kept versions
 #   tools/release-repo.sh publish <repo> <git url>    puts the repo on the gh-pages branch
+#   tools/release-repo.sh served <repo> <url> [branch]
+#                                                    does <url> serve the repo's newest build?
 # The signing key lives in its own folder, MIMIR_GPG_HOME (default
 # ~/.config/mimir-release/gpg); its private half never leaves it and is never printed.
 set -euo pipefail
@@ -134,5 +136,20 @@ publish)
     say "Flatpak source is on the gh-pages branch."
     ;;
 
-*) sed -n '2,12p' "$0"; exit 2 ;;
+served)
+    repo="${1:?repo}"; url="${2:?repo url}"; branch="${3:-stable}"
+    want="$(ostree --repo="$repo" rev-parse "app/$id/x86_64/$branch")" || fail "The repository has no $branch build."
+    # A fresh user installation each time, so nothing remembered on this PC answers:
+    # it asks the address the way a person's PC does, web cache and all.
+    mkdir -p "$HOME/.cache/mimir"
+    t="$(mktemp -d "$HOME/.cache/mimir/served.XXXXXX")"
+    trap 'rm -rf "$t"' EXIT
+    "$0" files "$repo" "$t/f" "$url" "$branch" >/dev/null
+    export FLATPAK_USER_DIR="$t/u"
+    timeout 60 flatpak remote-add --user served "$t/f/mimir.flatpakrepo" >/dev/null 2>&1 || exit 1
+    got="$(timeout 60 flatpak remote-info --user --show-commit served "$id//$branch" 2>/dev/null)" || exit 1
+    [ "$got" = "$want" ]
+    ;;
+
+*) sed -n '2,14p' "$0"; exit 2 ;;
 esac

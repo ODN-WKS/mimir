@@ -261,6 +261,10 @@ pub fn download(
 /// The name Mímir's Flatpak source gets on a PC.
 pub const FLATPAK_REMOTE: &str = "mimir";
 
+/// Said by "Update now" and Settings for a copy that cannot update itself.
+pub const NOT_FROM_SOURCE: &str =
+    "This copy of Mímir was not installed from Mímir's own source, so it cannot update itself.";
+
 /// The file that adds Mímir's source (address and signing key).
 pub const DEFAULT_REPO_FILE_URL: &str =
     "https://github.com/ODN-WKS/mimir/releases/latest/download/mimir.flatpakrepo";
@@ -302,8 +306,22 @@ pub fn classify_origin(origin: &str, remotes: &str) -> Origin {
     Origin::File
 }
 
+/// The Flatpak program (its name, then any arguments that come first), so
+/// the checks can put a stand-in in its place.
+const FLATPAK: &[&str] = &["flatpak"];
+
+fn flatpak_cmd(tool: &[&str]) -> Command {
+    let mut c = crate::flatpak::host_cmd(tool[0]);
+    c.args(&tool[1..]);
+    c
+}
+
 fn flatpak_out(args: &[&str]) -> Result<String, String> {
-    let out = crate::flatpak::host_cmd("flatpak")
+    out_of(FLATPAK, args)
+}
+
+fn out_of(tool: &[&str], args: &[&str]) -> Result<String, String> {
+    let out = flatpak_cmd(tool)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -318,18 +336,21 @@ fn flatpak_out(args: &[&str]) -> Result<String, String> {
 /// Asks Flatpak (on the PC, through the host helper) where this app came
 /// from. Always asks; see [`origin`] for the version the window uses.
 pub fn query_origin() -> Origin {
-    let id = crate::flatpak::app_id();
-    let Ok(name) = flatpak_out(&["info", "--user", "--show-origin", &id]) else {
-        return Origin::File;
-    };
-    let remotes = flatpak_out(&[
-        "remotes",
-        "--user",
-        "--show-disabled",
-        "--columns=name,url,options",
-    ])
-    .unwrap_or_default();
-    classify_origin(&name, &remotes)
+    origin_of(FLATPAK, &crate::flatpak::app_id()).unwrap_or(Origin::File)
+}
+
+const LIST_REMOTES: &[&str] = &[
+    "remotes",
+    "--user",
+    "--show-disabled",
+    "--columns=name,url,options",
+];
+
+/// `None` when Flatpak did not answer.
+fn origin_of(tool: &[&str], id: &str) -> Option<Origin> {
+    let name = out_of(tool, &["info", "--user", "--show-origin", id]).ok()?;
+    let remotes = out_of(tool, LIST_REMOTES).ok()?;
+    Some(classify_origin(&name, &remotes))
 }
 
 /// [`query_origin`] inside a Flatpak; outside one, [`Origin::NotFlatpak`].
@@ -357,9 +378,9 @@ pub fn percent_in(line: &str) -> Option<u8> {
 
 /// Runs a Flatpak command on the PC as this person (never root), passing
 /// progress percentages to `progress`.
-fn flatpak_run(args: &[&str], progress: &mut dyn FnMut(u8)) -> Result<(), String> {
+fn flatpak_run(tool: &[&str], args: &[&str], progress: &mut dyn FnMut(u8)) -> Result<(), String> {
     use std::io::Read;
-    let mut child = crate::flatpak::host_cmd("flatpak")
+    let mut child = flatpak_cmd(tool)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -400,10 +421,22 @@ fn flatpak_run(args: &[&str], progress: &mut dyn FnMut(u8)) -> Result<(), String
 /// "Update now": `flatpak update` for Mímir, as this person. Fails with a
 /// plain line when nothing new came (the source may not have it yet).
 pub fn flatpak_update(progress: &mut dyn FnMut(u8)) -> Result<(), String> {
+    update_with(FLATPAK, progress)
+}
+
+fn update_with(tool: &[&str], progress: &mut dyn FnMut(u8)) -> Result<(), String> {
     let id = crate::flatpak::app_id();
-    let commit = || flatpak_out(&["info", "--user", "--show-commit", &id]).unwrap_or_default();
+    // A copy that did not come from a source gets nothing from `flatpak
+    // update`: say that, not "not there yet". Asked again each time (the
+    // source can be switched off while Mímir is open). No answer at all
+    // lets the update run and report for itself.
+    if origin_of(tool, &id) == Some(Origin::File) {
+        return Err(NOT_FROM_SOURCE.into());
+    }
+    let commit = || out_of(tool, &["info", "--user", "--show-commit", &id]).unwrap_or_default();
     let before = commit();
     flatpak_run(
+        tool,
         &["update", "--user", "-y", "--noninteractive", &id],
         progress,
     )?;
@@ -413,12 +446,31 @@ pub fn flatpak_update(progress: &mut dyn FnMut(u8)) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a source with Mímir's name is listed but switched off or without
+/// an address: `remote-add --if-not-exists` would keep it, and nothing can be
+/// installed from it.
+fn dead_source(remotes: &str) -> bool {
+    let listed = remotes
+        .lines()
+        .any(|l| l.split('\t').next().map(str::trim) == Some(FLATPAK_REMOTE));
+    listed && classify_origin(FLATPAK_REMOTE, remotes) == Origin::File
+}
+
 /// "Switch to automatic updates": adds Mímir's source and installs from it
 /// again. Chats and settings live in the user's own folders and stay.
 pub fn switch_to_source(repo_file_url: &str, progress: &mut dyn FnMut(u8)) -> Result<(), String> {
     let id = crate::flatpak::app_id();
+    if dead_source(&flatpak_out(LIST_REMOTES).unwrap_or_default()) {
+        // `--force`: the app now installed may have come from it.
+        flatpak_run(
+            FLATPAK,
+            &["remote-delete", "--user", "--force", FLATPAK_REMOTE],
+            &mut |_| {},
+        )?;
+    }
     // The source's file carries its address and signing key.
     flatpak_run(
+        FLATPAK,
         &[
             "remote-add",
             "--user",
@@ -431,6 +483,7 @@ pub fn switch_to_source(repo_file_url: &str, progress: &mut dyn FnMut(u8)) -> Re
     )?;
     let r#ref = format!("{id}//stable");
     flatpak_run(
+        FLATPAK,
         &[
             "install",
             "--user",
@@ -444,6 +497,7 @@ pub fn switch_to_source(repo_file_url: &str, progress: &mut dyn FnMut(u8)) -> Re
     )?;
     // The leftover from the file install is no longer used (best effort).
     let _ = flatpak_run(
+        FLATPAK,
         &[
             "remote-delete",
             "--user",
@@ -683,6 +737,65 @@ mod tests {
             classify_origin("x", "x\thttps://a.invalid/\tdisabled\n"),
             Origin::File
         );
+    }
+
+    /// A stand-in `flatpak` (run by `sh`): the app came from `origin`,
+    /// `remotes` is what it lists, `update` brings nothing and is noted in
+    /// the file `ran`.
+    fn stand_in(name: &str, origin: &str, remotes: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("mimir-fp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("remotes"), remotes).unwrap();
+        let script = format!(
+            "S='{}'\ncase \"$1 $3\" in\n\
+             \"info --show-origin\") echo {origin} ;;\n\
+             \"info --show-commit\") echo same ;;\n\
+             \"remotes --show-disabled\") cat \"$S/remotes\" ;;\n\
+             \"update -y\") : > \"$S/ran\"; echo '100%' ;;\n\
+             esac\n",
+            dir.display()
+        );
+        std::fs::write(dir.join("flatpak"), script).unwrap();
+        (dir.join("flatpak"), dir)
+    }
+
+    #[test]
+    fn update_from_a_file_install_says_so_and_runs_nothing() {
+        for (name, origin, remotes) in [
+            ("off", "local", "local\tfile:///x/\tdisabled\n"),
+            ("bare", "mimir-origin", "mimir-origin\t\tno-enumerate\n"),
+            ("gone", "gone", "flathub\thttps://dl.flathub.org/repo/\t\n"),
+        ] {
+            assert_eq!(classify_origin(origin, remotes), Origin::File, "{name}");
+            let (script, dir) = stand_in(name, origin, remotes);
+            let r = update_with(&["sh", script.to_str().unwrap()], &mut |_| {});
+            assert_eq!(r, Err(NOT_FROM_SOURCE.to_string()), "{name}");
+            assert!(!dir.join("ran").exists(), "{name}: flatpak update ran");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn update_from_a_source_with_nothing_new_says_it_is_not_there_yet() {
+        let remotes = "mimir\thttps://odn-wks.github.io/mimir/flatpak/\t\n";
+        let (script, dir) = stand_in("source", "mimir", remotes);
+        let r = update_with(&["sh", script.to_str().unwrap()], &mut |_| {});
+        assert_eq!(
+            r,
+            Err("The new version isn't there yet. Try again a little later.".to_string())
+        );
+        assert!(dir.join("ran").exists(), "flatpak update did not run");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_switched_off_source_of_ours_is_replaced() {
+        assert!(dead_source("mimir\tfile:///x/\tdisabled\n"));
+        assert!(dead_source("mimir\t\t\n"));
+        assert!(!dead_source("mimir\thttps://a.invalid/\t\n"));
+        assert!(!dead_source("other\t\tdisabled\n"));
+        assert!(!dead_source(""));
     }
 
     #[test]

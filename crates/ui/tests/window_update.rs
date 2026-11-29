@@ -75,8 +75,8 @@ fn fake_flatpak(home: &TestHome) -> PathBuf {
          case \"$1 $3\" in\n\
          \"info --show-origin\") echo mimir ;;\n\
          \"info --show-commit\") cat \"$S/commit\" ;;\n\
-         \"remotes --show-disabled\") printf 'mimir\\thttps://example.invalid/repo\\t\\n' ;;\n\
-         \"update -y\") echo '40%'; if [ -e \"$S/ready\" ]; then echo new > \"$S/commit\"; fi; echo '100%' ;;\n\
+         \"remotes --show-disabled\") o=; [ -e \"$S/off\" ] && o=disabled; printf 'mimir\\thttps://example.invalid/repo\\t%s\\n' \"$o\" ;;\n\
+         \"update -y\") : > \"$S/ran\"; echo '40%'; if [ -e \"$S/ready\" ]; then echo new > \"$S/commit\"; fi; echo '100%' ;;\n\
          esac\n",
         state.display()
     );
@@ -120,6 +120,65 @@ fn flatpak_update_says_why_it_failed_then_restarts_after_trying_again() {
         "the update didn't ask for a restart\n{}",
         screen_text(&h)
     );
+    close(h);
+}
+
+const NOT_THERE: &str = "isn't there yet";
+const NOT_FROM_SOURCE: &str =
+    "This copy of Mímir was not installed from Mímir's own source, so it cannot update itself.";
+const MOVE: &str = "Move to Mímir's source";
+
+/// A stand-in whose source is switched off, so this copy cannot update.
+fn turn_source_off(state: &Path) {
+    std::fs::write(state.join("off"), "").unwrap();
+}
+
+/// Settings › About with the newer version offered.
+fn open_about(home: &TestHome) -> egui_kittest::Harness<'static, station_ui::App> {
+    let name = update::asset_name(NEW_VERSION);
+    std::fs::write(home.root.join("updates").join(name), NEW_PROGRAM).unwrap();
+    let mut h = home.open();
+    click(&mut h, "Settings");
+    click(&mut h, "About");
+    h
+}
+
+#[test]
+fn a_file_install_offers_the_move_and_never_says_not_there_yet() {
+    let Some(home) = TestHome::new() else { return };
+    let state = fake_flatpak(&home);
+    turn_source_off(&state);
+    let mut h = open_about(&home);
+    assert!(
+        wait_for(&mut h, |h| shows(h, NOT_FROM_SOURCE) && has_button(h, MOVE)),
+        "Settings didn't offer the move\n{}",
+        screen_text(&h)
+    );
+    assert!(!has_button(&h, labels::UPDATE_NOW));
+    assert!(!shows(&h, NOT_THERE));
+    assert!(!state.join("ran").exists(), "flatpak update ran");
+    close(h);
+}
+
+#[test]
+fn a_source_turned_off_while_open_leads_to_the_move() {
+    let Some(home) = TestHome::new() else { return };
+    let state = fake_flatpak(&home);
+    let mut h = open_about(&home);
+    assert!(
+        wait_for(&mut h, |h| has_button(h, labels::UPDATE_NOW)),
+        "Settings didn't offer Update now\n{}",
+        screen_text(&h)
+    );
+    turn_source_off(&state);
+    click(&mut h, labels::UPDATE_NOW);
+    assert!(
+        wait_for(&mut h, |h| shows(h, NOT_FROM_SOURCE) && has_button(h, MOVE)),
+        "Update now didn't lead to the move\n{}",
+        screen_text(&h)
+    );
+    assert!(!shows(&h, NOT_THERE));
+    assert!(!state.join("ran").exists(), "flatpak update ran");
     close(h);
 }
 
