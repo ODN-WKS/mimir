@@ -1302,10 +1302,10 @@ impl Runner {
     }
 
     /// "Answer online instead" before anything was done: the same task
-    /// moves to `model` and its first message is asked again there, once,
-    /// without a second copy in the conversation. What the PC's model was
-    /// still writing ends quietly (the person did not stop anything), and
-    /// the task says `note`.
+    /// moves to `model` and every message not answered yet is asked again
+    /// there, in order and once, without a second copy in the conversation.
+    /// What the PC's model was still writing ends quietly (the person did
+    /// not stop anything), and the task says `note`.
     pub fn answer_here_instead(&mut self, id: &str, model: Option<String>, note: &str) {
         let Some(i) = self.index(id) else { return };
         let l = &mut self.tasks[i];
@@ -1318,8 +1318,40 @@ impl Runner {
         self.kill_after.retain(|(t, _)| t != id);
         self.resend.retain(|(t, _, _, _)| t != id);
         self.hand_to(id, model, crate::task::WHY_PICKED);
+        // Every message not answered yet goes, in order, as one (none of
+        // them is shown a second time).
+        let mut waiting: Vec<String> = self
+            .index(id)
+            .map(|i| {
+                self.tasks[i]
+                    .task
+                    .entries
+                    .iter()
+                    .rev()
+                    .take_while(|e| {
+                        !matches!(e, crate::task::Entry::Claude(_))
+                            && !matches!(e, crate::task::Entry::Note(n) if n.starts_with(FRESH_DIVIDER))
+                    })
+                    .filter_map(|e| match e {
+                        crate::task::Entry::You(x)
+                            if !x.trim().is_empty()
+                                && x.trim() != CONTINUE_TEXT
+                                && crate::model_words::parse(x).is_none() =>
+                        {
+                            Some(x.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        waiting.reverse();
         self.note(id, note);
-        self.resume(id);
+        if waiting.is_empty() {
+            self.resume(id);
+        } else {
+            self.send_inner(id, &waiting.join("\n\n"), &[], false);
+        }
     }
 
     /// A task that followed a session running elsewhere, whose Claude Code

@@ -202,6 +202,11 @@ impl Home {
     /// A chat the phone started in the project, answered by nothing yet:
     /// as kept on disk before the service starts.
     fn phone_chat(&self) -> String {
+        self.phone_chat_with(|_| {})
+    }
+
+    /// As [`Home::phone_chat`], changed by `f` before it is kept.
+    fn phone_chat_with(&self, f: impl FnOnce(&mut Task)) -> String {
         let id = "1700000000-1-1".to_string();
         let mut t = Task::new(
             id.clone(),
@@ -216,6 +221,7 @@ impl Home {
             "Answered by {FREE}, a model on your PC. Your work stays here."
         ));
         t.status = Status::Done;
+        f(&mut t);
         let s = mimir_core::store::Store::new(mimir_core::store::Store::default_dir()).unwrap();
         s.save(&t).unwrap();
         id
@@ -436,4 +442,54 @@ fn c_work_done_keeps_the_designed_hand_over() {
         notes(task(s, &id)).iter().any(|n| n == OLD_NOTE)
     });
     assert!(!notes(task(&st, &id)).iter().any(|n| n == NEW_NOTE));
+}
+
+/// Each message the stand-in Claude got that holds `what`, by its place.
+fn places(sent: &[String], what: &str) -> Vec<(usize, usize)> {
+    sent.iter()
+        .enumerate()
+        .flat_map(|(i, m)| m.match_indices(what).map(move |(at, _)| (i, at)))
+        .collect()
+}
+
+/// Waits for the online answer, then a moment for anything more to happen.
+fn online_answer(st: &mut Station, id: &str) {
+    until(st, "the online answer", |s| {
+        s.tasks
+            .iter()
+            .any(|v| v.task.id == id && answered(&v.task) && !v.busy())
+    });
+    let end = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < end {
+        st.poll();
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(st.tasks.len(), 1, "a second chat was made");
+}
+
+const SECOND: &str = "hello?";
+
+#[test]
+fn d_every_unanswered_message_goes_online_in_order() {
+    let Some(h) = home("d") else { return };
+    h.play("run-1.jsonl", "live.jsonl");
+    let id = h.phone_chat_with(|t| t.add_you(SECOND));
+    let mut st = h.service();
+    until(&mut st, "the phone's chat", |s| {
+        s.tasks.iter().any(|v| v.task.id == id)
+    });
+    assert_eq!(continue_online(&mut st, &id), id);
+    online_answer(&mut st, &id);
+    let t = task(&st, &id);
+    assert_eq!(
+        yous(t),
+        vec![FIRST.to_string(), SECOND.to_string()],
+        "a message shown twice"
+    );
+    let sent = h.sent();
+    let first = places(&sent, FIRST);
+    let second = places(&sent, SECOND);
+    assert_eq!(first.len(), 1, "the first message: {sent:?}");
+    assert_eq!(second.len(), 1, "the second message: {sent:?}");
+    assert!(first[0] < second[0], "not in order: {sent:?}");
 }
