@@ -180,6 +180,21 @@ class VoiceInput(
         cancel()
     }
 
+    /**
+     * The screen is going: the phone stops listening, and a task's recording for the PC is stopped and kept
+     * for that task, so the microphone doesn't stay open and the words aren't lost. Never a Whisper's.
+     */
+    fun leave() {
+        stopPhone()
+        val station = station?.takeIf { taskId != null && !whisper } ?: return
+        val r = recorder ?: return
+        recorder = null
+        val wav = r.stop()
+        cue()
+        state = Speaking.Idle
+        if (wav.size >= 44 + Recorder.RATE / 2) kept(station, wav, (wav.size - 44) / (Recorder.RATE * 2))
+    }
+
     fun cancel() {
         phone?.cancel()
         phone = null
@@ -203,8 +218,8 @@ class VoiceInput(
 fun rememberVoiceInput(station: Station?, taskId: String? = null, whisper: Boolean = false, keep: ((ByteArray, Int) -> Unit)? = null): VoiceInput {
     val context = LocalContext.current
     val voice = remember(station, taskId, whisper) { VoiceInput(context.applicationContext, station, taskId, whisper, keep = keep) }
-    // Leaving the screen, or Whisper mode turning on or off, stops the phone listening.
-    DisposableEffect(voice) { onDispose { voice.stopPhone() } }
+    // Leaving the screen, or Whisper mode turning on or off, stops the listening ([VoiceInput.leave]).
+    DisposableEffect(voice) { onDispose { voice.leave() } }
     return voice
 }
 

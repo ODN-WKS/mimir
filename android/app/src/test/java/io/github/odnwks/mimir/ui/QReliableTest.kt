@@ -168,4 +168,45 @@ class QReliableTest {
         send()
         assertEquals(Skill.withWords("the roses", Skill.People), st.replies.single().second)
     }
+
+    private fun micOpen() = Thread.getAllStackTraces().keys.any { it.name == "recorder" && it.isAlive }
+
+    private fun startRecording(st: Spy) {
+        org.robolectric.Shadows.shadowOf(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+            .grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        // A microphone that gives sound at about the speed of a real one, so the recording lasts.
+        org.robolectric.shadows.ShadowAudioRecord.setSourceProvider {
+            object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource {
+                override fun readInShortArray(audioData: ShortArray, offsetInShorts: Int, sizeInShorts: Int, isBlocking: Boolean): Int {
+                    Thread.sleep(sizeInShorts / 16L)
+                    return sizeInShorts
+                }
+            }
+        }
+        openWaiting(st)
+        compose.runOnIdle { nav.taskAsk = io.github.odnwks.mimir.nav.TASK_ASK_TALK }; compose.waitForIdle() // the three dots, "Talk"
+        assertTrue("recording", micOpen())
+        compose.onNodeWithContentDescription("Stop listening").assertExists()
+        Thread.sleep(500)
+    }
+
+    @Test fun aRecordingRunningAsTheWaitingTaskStartsIsStoppedAndKept() {
+        val st = waitingStation(); startRecording(st)
+        accept(st)
+        // Still the same recording on the same box: one tap stops it, and the words come into the box.
+        compose.onNodeWithContentDescription("Stop listening").performClick(); compose.waitForIdle()
+        assertTrue("the microphone is closed", !micOpen())
+        assertEquals(1, st.listened.size + st.kept.size)
+        compose.onNodeWithContentDescription("Reply to this task").assertTextContains("and the pots", substring = true)
+    }
+
+    @Test fun aRecordingIsKeptWhenTheTaskPageShowsGettingItFromThePc() {
+        val st = waitingStation(); startRecording(st)
+        accept(st, late = true)
+        compose.onNodeWithText("Getting this task from your PC…").assertExists()
+        assertTrue("the microphone is closed", !micOpen())
+        val (to, size) = st.kept.single()
+        assertTrue("for this task", to == phoneId || to == realId)
+        assertTrue("with its sound", size > 44)
+    }
 }

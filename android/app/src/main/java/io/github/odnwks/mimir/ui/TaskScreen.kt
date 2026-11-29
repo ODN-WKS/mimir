@@ -259,7 +259,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                 IconTarget(Glyphs.More, TASK_OPTIONS, { nav.openSheet(Sheet.TaskOptions(task.id)) }, size = 40.dp)
             }
             // The menu's Find and Talk, done here.
-            val voice = rememberVoiceInput(station, task.id)
+            val voice = rememberVoiceInput(station, taskId)
             val startVoice = rememberStartVoice(voice)
             LaunchedEffect(nav.taskAsk) {
                 when (nav.taskAsk) {
