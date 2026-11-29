@@ -33,6 +33,7 @@ pub mod needs;
 pub mod notify;
 pub mod ollama;
 pub mod order;
+pub mod otherpcs;
 pub mod paths;
 pub mod pcsessions;
 pub mod pcstats;

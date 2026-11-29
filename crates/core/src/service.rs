@@ -394,6 +394,8 @@ struct Service {
     truth_at: Option<Instant>,
     /// The PC's processor, memory and graphics load, sent to phones in the truth.
     meter: crate::pcstats::Meter,
+    /// The same for the other PCs on the owner's list.
+    other_pcs: crate::otherpcs::Watch,
     /// Each project's core checks, as last read.
     checks_cache: HashMap<String, mimir_proto::CheckFacts>,
     /// The engine's line, read again every 10 s.
@@ -658,6 +660,7 @@ impl Service {
             truth_pushed: None,
             truth_at: None,
             meter: crate::pcstats::Meter::new(),
+            other_pcs: crate::otherpcs::Watch::start(crate::paths::settings_path()),
             checks_cache: HashMap::new(),
             engine_words: None,
             model_down: None,
@@ -6018,7 +6021,7 @@ impl Service {
             paid_on: paid || !self.settings.project_free(),
             model_down,
         };
-        crate::truth::build(crate::truth::Input {
+        let mut truth = crate::truth::build(crate::truth::Input {
             run_id: &self.run_id,
             now,
             pc_name: pc,
@@ -6033,7 +6036,9 @@ impl Service {
                 self.runner.usage_at,
             ),
             stats: self.meter.facts(),
-        })
+        });
+        truth.other_pcs = self.other_pcs.facts();
+        truth
     }
 
     /// Builds the truth at most every 250 ms, and pushes it to every client

@@ -5,7 +5,7 @@ use crate::app::{Action, App, View};
 use crate::theme::{self, AMBER, JADE, MUTED, ORANGE, RED, TEAL};
 use eframe::egui::{self, Align, Layout, RichText, ScrollArea};
 use mimir_core::client::Station;
-use mimir_core::proto::TaskState;
+use mimir_core::proto::{TaskState, TruthOtherPc};
 
 fn now() -> i64 {
     std::time::SystemTime::now()
@@ -44,6 +44,37 @@ pub(crate) fn with_temp(temp_c: Option<i32>, rest: String) -> String {
 pub(crate) fn memory_words(used: u64, total: u64) -> String {
     let g = |b: u64| (b as f64 / 1_073_741_824.0).round();
     format!("{:.0} of {:.0} GB", g(used), g(total))
+}
+
+/// A row of a meter card: its name, its words and how full its bar is.
+type Row = (&'static str, String, f32);
+
+/// What another PC's card holds: the rows "This PC" has, or the one line said
+/// instead when it can't be reached.
+fn other_pc_rows(pc: &TruthOtherPc) -> Result<Vec<Row>, &'static str> {
+    let Some(s) = pc.stats.as_ref().filter(|_| pc.online) else {
+        return Err("Not reachable");
+    };
+    let mut rows = vec![(
+        "Processor",
+        with_temp(s.cpu_temp_c, cpu_words(s.cpu)),
+        s.cpu / 100.0,
+    )];
+    if s.mem_total > 0 {
+        rows.push((
+            "PC memory (RAM)",
+            memory_words(s.mem_used, s.mem_total),
+            s.mem_used as f32 / s.mem_total as f32,
+        ));
+    }
+    if let Some(g) = s.gpu {
+        rows.push((
+            "Graphics",
+            with_temp(s.gpu_temp_c, format!("{g:.0}%")),
+            g / 100.0,
+        ));
+    }
+    Ok(rows)
 }
 
 /// Cut a question to a card's size.
@@ -118,6 +149,27 @@ impl App {
                 );
             }
         });
+        self.other_pc_cards(ui);
+    }
+
+    /// One card for each other PC on the owner's list, under "This PC".
+    fn other_pc_cards(&self, ui: &mut egui::Ui) {
+        let Some(truth) = self.station.as_ref().ok().and_then(|r| r.truth.as_ref()) else {
+            return;
+        };
+        for pc in &truth.other_pcs {
+            theme::caps(ui, &pc.name);
+            card(ui, |ui| match other_pc_rows(pc) {
+                Ok(rows) => {
+                    for (name, value, frac) in rows {
+                        stat(ui, name, value, frac);
+                    }
+                }
+                Err(line) => {
+                    ui.label(RichText::new(line).color(theme::DIM).size(13.0));
+                }
+            });
+        }
     }
 
     /// "This PC" and "Doing now".
@@ -548,6 +600,39 @@ fn stat(ui: &mut egui::Ui, name: &str, value: String, frac: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn other_pcs_card_words_online_and_not_reachable() {
+        let mut pc = TruthOtherPc {
+            name: "Workshop PC".into(),
+            online: true,
+            stats: Some(mimir_core::proto::TruthStats {
+                cpu: 12.4,
+                mem_used: 8_589_934_592,
+                mem_total: 34_359_738_368,
+                gpu: Some(3.0),
+                threads: Some(24),
+                cpu_temp_c: Some(41),
+                gpu_temp_c: None,
+            }),
+        };
+        let words: Vec<(&str, String)> = other_pc_rows(&pc)
+            .unwrap()
+            .into_iter()
+            .map(|(n, v, _)| (n, v))
+            .collect();
+        assert_eq!(
+            words,
+            vec![
+                ("Processor", "41 °C · 12%".to_string()),
+                ("PC memory (RAM)", "8 of 32 GB".to_string()),
+                ("Graphics", "3%".to_string()),
+            ]
+        );
+        pc.online = false;
+        pc.stats = None;
+        assert_eq!(other_pc_rows(&pc), Err("Not reachable"));
+    }
 
     #[test]
     fn the_processor_says_calm_or_busy() {

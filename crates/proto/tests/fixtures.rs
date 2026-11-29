@@ -149,6 +149,7 @@ fn truth() -> Truth {
             cpu_temp_c: Some(61),
             gpu_temp_c: Some(54),
         }),
+        other_pcs: vec![],
     }
 }
 

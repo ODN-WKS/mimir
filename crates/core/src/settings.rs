@@ -4,6 +4,30 @@ use crate::paths::{clean_path, settings_path};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Another PC to watch: the name shown, and the arguments that reach it with
+/// the system's `ssh`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OtherPc {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub ssh: Vec<String>,
+}
+
+/// A mistyped entry is left out; it never makes the settings unreadable.
+pub(crate) fn other_pcs_list<'de, D>(d: D) -> Result<Vec<OtherPc>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let serde_json::Value::Array(list) = serde_json::Value::deserialize(d)? else {
+        return Ok(vec![]);
+    };
+    Ok(list
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect())
+}
+
 /// A project deleted forever (see `Settings::deleted_projects`).
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeletedProject {
@@ -192,6 +216,15 @@ pub struct Settings {
     /// None: off (owner, 2026-11-23). A task that needs you always pops up.
     #[serde(default)]
     pub popup_done: Option<bool>,
+    /// Other PCs to watch, shown under "This PC" (`otherpcs`). Edited in the
+    /// file itself: [`Settings::save`] keeps what the file says, and no app
+    /// can send a list in.
+    #[serde(
+        default,
+        deserialize_with = "other_pcs_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub other_pcs: Vec<OtherPc>,
     /// Keys this version doesn't know (from a newer one): kept as they are.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -583,12 +616,33 @@ impl Settings {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Ok(data) = serde_json::to_vec_pretty(self) {
+        if let Ok(data) = self.file_bytes(std::fs::read(&p).ok().as_deref()) {
             let tmp = p.with_extension("json.tmp");
             if std::fs::write(&tmp, data).is_ok() {
                 let _ = std::fs::rename(tmp, p);
             }
         }
+    }
+
+    /// What `save` writes over `disk`. The list of other PCs is the owner's
+    /// own edit of the file, perhaps made while Mímir runs: it stays as the
+    /// file has it.
+    fn file_bytes(&self, disk: Option<&[u8]>) -> serde_json::Result<Vec<u8>> {
+        let disk = disk.and_then(|b| {
+            serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(b).ok()
+        });
+        if let Some(mut disk) = disk {
+            let theirs = disk.remove("other_pcs");
+            if theirs.is_some() || !self.other_pcs.is_empty() {
+                let mut mine = object(self);
+                match theirs {
+                    Some(v) => mine.insert("other_pcs".into(), v),
+                    None => mine.remove("other_pcs"),
+                };
+                return serde_json::to_vec_pretty(&mine);
+            }
+        }
+        serde_json::to_vec_pretty(self)
     }
 
     /// Takes a project off the list for good and notes it as deleted at `at`
@@ -686,7 +740,8 @@ fn object(s: &Settings) -> serde_json::Map<String, serde_json::Value> {
 /// The service's keys of these settings.
 pub fn service_part(s: &Settings) -> serde_json::Value {
     let mut m = object(s);
-    m.retain(|k, _| !WINDOW_KEYS.contains(&k.as_str()));
+    // The ways into other PCs stay on this PC: no app or phone is sent them.
+    m.retain(|k, _| !WINDOW_KEYS.contains(&k.as_str()) && k != "other_pcs");
     serde_json::Value::Object(m)
 }
 
@@ -701,7 +756,7 @@ pub fn window_part(s: &Settings) -> serde_json::Value {
 pub fn with_part(base: &Settings, part: &serde_json::Value) -> Settings {
     let mut m = object(base);
     if let serde_json::Value::Object(p) = part {
-        for (k, v) in p {
+        for (k, v) in p.iter().filter(|(k, _)| *k != "other_pcs") {
             m.insert(k.clone(), v.clone());
         }
     }
@@ -738,6 +793,40 @@ pub fn save_window(v: &serde_json::Value) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn other_pcs_live_in_the_file_and_never_travel() {
+        use super::*;
+        let s: Settings = serde_json::from_str(
+            r#"{"other_pcs":[{"name":"Workshop PC","ssh":["me@workshop.local"]},"typo"],"zoom":1.5}"#,
+        )
+        .unwrap();
+        assert_eq!(s.other_pcs.len(), 1);
+        assert!(
+            serde_json::from_str::<Settings>(r#"{"other_pcs":5}"#)
+                .unwrap()
+                .other_pcs
+                .is_empty()
+        );
+        // Left out of the file when empty.
+        let empty = String::from_utf8(Settings::default().file_bytes(None).unwrap()).unwrap();
+        assert!(!empty.contains("other_pcs"));
+        // Never sent, never taken from an app.
+        assert!(service_part(&s).get("other_pcs").is_none());
+        let sent = serde_json::json!({"other_pcs":[{"name":"x","ssh":["y"]}]});
+        assert!(with_part(&Settings::default(), &sent).other_pcs.is_empty());
+        assert_eq!(with_part(&s, &sent).other_pcs, s.other_pcs);
+        // A save keeps an edit made while running, and a removal.
+        let read = |b: Vec<u8>| serde_json::from_slice::<serde_json::Value>(&b).unwrap();
+        let disk = br#"{"other_pcs":[{"name":"Attic PC","ssh":["a"]}]}"#;
+        for mine in [&s, &Settings::default()] {
+            let out = read(mine.file_bytes(Some(disk)).unwrap());
+            assert_eq!(out["other_pcs"][0]["name"], "Attic PC");
+        }
+        let out = read(s.file_bytes(Some(b"{}")).unwrap());
+        assert!(out.get("other_pcs").is_none());
+        assert_eq!(out["zoom"], 1.5);
+    }
+
     #[test]
     fn p09_item25_the_built_in_rules_say_mimir_looks_things_up() {
         assert!(DEFAULT_GROUND_RULES.contains("Mímir looks things up for you"));

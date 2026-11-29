@@ -690,6 +690,19 @@ pub struct Truth {
     /// How busy the PC is right now (the three meters on Your PC).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<TruthStats>,
+    /// The other PCs on the owner's list, in its order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_pcs: Vec<TruthOtherPc>,
+}
+
+/// Another PC on the owner's list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TruthOtherPc {
+    pub name: String,
+    pub online: bool,
+    /// Present only while online.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<TruthStats>,
 }
 
 /// The PC's processor, memory and graphics load, as the window shows them.
@@ -2193,4 +2206,25 @@ impl Event {
 pub struct EventMsg {
     pub seq: u64,
     pub event: Event,
+}
+
+#[cfg(test)]
+mod other_pcs_tests {
+    use super::*;
+
+    #[test]
+    fn other_pcs_in_the_truth_read_and_write_as_agreed() {
+        let list = r#""other_pcs":[{"name":"Workshop PC","online":true,"stats":{"cpu":12.5,"mem_used":8000000000,"mem_total":32000000000,"gpu":3.0,"threads":24,"cpu_temp_c":41,"gpu_temp_c":38}},{"name":"Attic PC","online":false}]"#;
+        let bare = serde_json::to_string(&Truth::default()).unwrap();
+        // None on the list: no key, and a truth without it still reads.
+        assert!(!bare.contains("other_pcs"), "{bare}");
+        let old: Truth = serde_json::from_str(&bare).unwrap();
+        assert!(old.other_pcs.is_empty());
+        let json = format!("{},{list}}}", &bare[..bare.len() - 1]);
+        let t: Truth = serde_json::from_str(&json).unwrap();
+        assert_eq!(t.other_pcs.len(), 2);
+        assert_eq!(t.other_pcs[0].stats.as_ref().unwrap().threads, Some(24));
+        assert!(!t.other_pcs[1].online && t.other_pcs[1].stats.is_none());
+        assert_eq!(serde_json::to_string(&t).unwrap(), json);
+    }
 }

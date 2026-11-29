@@ -155,6 +155,8 @@ pub fn build(i: Input) -> Truth {
         engine: i.engine,
         usage,
         stats: i.stats,
+        // The service adds these (`otherpcs::Watch`).
+        other_pcs: vec![],
     }
 }
 
@@ -209,24 +211,28 @@ pub fn seen_rest(t: &Truth) -> u64 {
     h.finish()
 }
 
-/// The meters at a step a person can't tell apart: 5% for the processor and
-/// graphics, 1 GB for memory, 2 °C for the temperatures (so sensor jitter
+/// One PC's meters at a step a person can't tell apart: 5% for the processor
+/// and graphics, 1 GB for memory, 2 °C for the temperatures (so sensor jitter
 /// does not flood the phones).
+fn coarse(s: &TruthStats) -> impl Hash + use<> {
+    (
+        (s.cpu / 5.0).round() as i64,
+        s.gpu.map(|g| (g / 5.0).round() as i64),
+        (s.mem_used as f64 / 1e9).round() as i64,
+        s.mem_total,
+        s.cpu_temp_c.map(|c| c.div_euclid(2)),
+        s.gpu_temp_c.map(|c| c.div_euclid(2)),
+    )
+}
+
+/// This PC's meters, and everything about the other PCs (names, online,
+/// readings), so none of it pushes more often than the meters do.
 pub fn meters_seen(t: &Truth) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    t.stats
-        .as_ref()
-        .map(|s| {
-            (
-                (s.cpu / 5.0).round() as i64,
-                s.gpu.map(|g| (g / 5.0).round() as i64),
-                (s.mem_used as f64 / 1e9).round() as i64,
-                s.mem_total,
-                s.cpu_temp_c.map(|c| c.div_euclid(2)),
-                s.gpu_temp_c.map(|c| c.div_euclid(2)),
-            )
-        })
-        .hash(&mut h);
+    t.stats.as_ref().map(coarse).hash(&mut h);
+    for p in &t.other_pcs {
+        (&p.name, p.online, p.stats.as_ref().map(coarse)).hash(&mut h);
+    }
     h.finish()
 }
 
@@ -356,6 +362,38 @@ mod tests {
                 Some(1),
             ),
             stats: None,
+        }
+    }
+
+    #[test]
+    fn other_pcs_push_only_with_the_meters_and_in_coarse_steps() {
+        let stats = |cpu: f32, used: u64| TruthStats {
+            cpu,
+            mem_used: used,
+            mem_total: 32_000_000_000,
+            gpu: Some(10.0),
+            threads: Some(24),
+            cpu_temp_c: Some(41),
+            gpu_temp_c: Some(38),
+        };
+        let none = build(input(vec![], vec![]));
+        let mut a = none.clone();
+        a.other_pcs = vec![mimir_proto::TruthOtherPc {
+            name: "Workshop PC".into(),
+            online: true,
+            stats: Some(stats(20.0, 8_000_000_000)),
+        }];
+        let mut b = a.clone();
+        b.other_pcs[0].stats = Some(stats(21.0, 8_400_000_000));
+        assert_eq!(meters_seen(&a), meters_seen(&b), "a wobble is not news");
+        b.other_pcs[0].stats = Some(stats(30.0, 8_000_000_000));
+        assert_ne!(meters_seen(&a), meters_seen(&b), "10% is news");
+        b.other_pcs[0].online = false;
+        b.other_pcs[0].stats = None;
+        assert_ne!(meters_seen(&a), meters_seen(&b), "gone offline is news");
+        b.other_pcs[0].name = "Attic PC".into();
+        for other in [&a, &b] {
+            assert_eq!(seen_rest(&none), seen_rest(other));
         }
     }
 
