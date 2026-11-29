@@ -2,6 +2,9 @@
 
 Every Mímir version, newest first. Full notes for each are in `docs/release-notes/`.
 
+## 0.13
+Your other PCs under "This PC": one card for each PC on your list, on the PC's window and on the phone, with processor, memory and graphics, and "Not reachable" while one is off. See `docs/release-notes/0.13.md`.
+
 ## 0.12
 The phone fixes of 28 November: new tasks always run in the project asked for, steps named in plain words, the link to the PC kept for 10 minutes after leaving the app, no box grabbing the cursor, a Full screen switch, and the Skill bubble in every reply box. See `docs/release-notes/0.12.md`.
 
