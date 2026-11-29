@@ -292,9 +292,9 @@ class S3SkillBoxTest {
         val st = whisperTask(FakeStation())
         app(st, Screen.IncognitoTask)
         pick(Skill.Teach)
-        compose.onNodeWithContentDescription("Reply to this Whisper task").performTextInput("explain it"); compose.waitForIdle()
-        rightOfCentreRow("Send reply")
-        compose.onNodeWithContentDescription("Send reply").performClick(); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Whisper to Mímir").performTextInput("explain it"); compose.waitForIdle()
+        rightOfCentreRow("Send")
+        compose.onNodeWithContentDescription("Send").performClick(); compose.waitForIdle()
         assertEquals("explain it" to Skill.Teach, Skill.split(st.replied.last()))
         compose.onNodeWithContentDescription("Skill: none. Choose").assertExists()
     }
@@ -306,8 +306,8 @@ class S3SkillBoxTest {
         }
         app(refusing, Screen.IncognitoTask)
         pick(Skill.Teach)
-        compose.onNodeWithContentDescription("Reply to this Whisper task").performTextInput("explain it"); compose.waitForIdle()
-        compose.onNodeWithContentDescription("Send reply").performClick(); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Whisper to Mímir").performTextInput("explain it"); compose.waitForIdle()
+        compose.onNodeWithContentDescription("Send").performClick(); compose.waitForIdle()
         compose.onNodeWithText("explain it").assertExists()
         compose.onNodeWithContentDescription("Skill: Teach me. Change").assertExists()
     }
