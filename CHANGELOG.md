@@ -2,6 +2,9 @@
 
 Every Mímir version, newest first. Full notes for each are in `docs/release-notes/`.
 
+## 0.15
+This version makes replies on the phone safe while a task is still waiting for the PC: nothing you type, say or pick is lost when the PC takes the task. See `docs/release-notes/0.15.md`.
+
 ## 0.14
 This version brings a security update and the fixes of Sunday morning that were ready. See `docs/release-notes/0.14.md`.
 
