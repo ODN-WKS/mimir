@@ -210,6 +210,28 @@ class QReliableTest {
         assertTrue("with its sound", size > 44)
     }
 
+    @Test fun whatWasTypedOnAWaitingTaskIsThereWhenReopenedAfterThePcAcceptsIt() {
+        AttachStore.forget("task-$phoneId"); AttachStore.forget("task-$realId")
+        val st = waitingStation(); openWaiting(st)
+        val picture = TurnPicture("p1", "bed.jpg", ByteArray(3))
+        compose.runOnIdle {
+            AttachStore.of("task-$phoneId").second += picture // what picking it does
+            nav.skillBox = "task-$phoneId"; nav.skill = Skill.People // what picking it does
+        }
+        compose.onNodeWithContentDescription("Reply to this task").performTextInput("the roses")
+        compose.runOnIdle { nav.back() }; compose.waitForIdle()
+        accept(st)
+        compose.runOnIdle { nav.open(Screen.Task(realId)) }; compose.waitForIdle()
+        compose.onNodeWithContentDescription("Reply to this task").assertTextContains("the roses", substring = true)
+        compose.onNodeWithContentDescription("Picture: bed.jpg").assertExists()
+        compose.onNodeWithContentDescription("Skill: ${Skill.People.title}", substring = true).assertExists()
+        send()
+        val (to, words, pictures) = st.replies.single()
+        assertEquals(realId, to)
+        assertEquals(Skill.withWords("the roses", Skill.People), words)
+        assertEquals(listOf(picture), pictures)
+    }
+
     private fun openWhisper() { nav.open(Screen.IncognitoTask); compose.waitForIdle() }
 
     private fun typeThenVisitSettings(st: FakeStation) {

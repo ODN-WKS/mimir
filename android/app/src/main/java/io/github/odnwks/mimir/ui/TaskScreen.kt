@@ -108,7 +108,9 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
     } else MissingScreen("This task is gone", nav)
     val standIn = LocalStandIn.current
     var stepsOpen by rememberSaveable { mutableStateOf(false) }
-    var draft by nav.taskDraft(taskId)
+    // A started task has two names, this phone's own and the PC's: what's typed and picked is filed under one of them.
+    val box = state.startedTasks.entries.firstOrNull { it.value == taskId }?.key ?: taskId
+    var draft by nav.taskDraft(box)
     // Why an edit was not sent (its box opens again with the words kept).
     var editFailure by rememberSaveable { mutableStateOf<String?>(null) }
     // Find in this task: only the messages with the words show while it's open.
@@ -259,7 +261,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                 IconTarget(Glyphs.More, TASK_OPTIONS, { nav.openSheet(Sheet.TaskOptions(task.id)) }, size = 40.dp)
             }
             // The menu's Find and Talk, done here.
-            val voice = rememberVoiceInput(station, taskId)
+            val voice = rememberVoiceInput(station, box)
             val startVoice = rememberStartVoice(voice)
             LaunchedEffect(nav.taskAsk) {
                 when (nav.taskAsk) {
@@ -513,11 +515,11 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                     VoicePanel(voice, heard = { draft = withHeard(draft, it) }, Modifier.padding(top = 8.dp))
                     // Only the composer rides the keyboard; the dock above it goes up with it.
                     // Pictures and files go to the PC with the reply (a PC that takes them); the model and effort are chosen beside the box.
-                    val attach = rememberAttach(bigPictures = true, pcReadsFiles = true, key = "task-$taskId")
+                    val attach = rememberAttach(bigPictures = true, pcReadsFiles = true, key = "task-$box")
                     var sendingReply by remember { mutableStateOf(false) }
                     val canAttach = station.canAttachToTasks()
                     val canOptions = station.canSetReplyOptions()
-                    val skillBox = "task-$taskId"
+                    val skillBox = "task-$box"
                     val skill = skillAt(nav, skillBox)
                     Composer(
                         draft, { draft = it },
