@@ -513,7 +513,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                     VoicePanel(voice, heard = { draft = withHeard(draft, it) }, Modifier.padding(top = 8.dp))
                     // Only the composer rides the keyboard; the dock above it goes up with it.
                     // Pictures and files go to the PC with the reply (a PC that takes them); the model and effort are chosen beside the box.
-                    val attach = rememberAttach(bigPictures = true, pcReadsFiles = true, key = "task-${task.id}")
+                    val attach = rememberAttach(bigPictures = true, pcReadsFiles = true, key = "task-$taskId")
                     var sendingReply by remember { mutableStateOf(false) }
                     val canAttach = station.canAttachToTasks()
                     val canOptions = station.canSetReplyOptions()

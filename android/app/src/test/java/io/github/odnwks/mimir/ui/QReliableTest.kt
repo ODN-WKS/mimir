@@ -2,11 +2,29 @@ package io.github.odnwks.mimir.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import io.github.odnwks.mimir.data.LinkStation
+import io.github.odnwks.mimir.data.ModelStore
+import io.github.odnwks.mimir.data.ProjectStore
+import io.github.odnwks.mimir.data.Station
+import io.github.odnwks.mimir.data.StationState
+import io.github.odnwks.mimir.link.LinkApi
+import io.github.odnwks.mimir.link.Vault
+import io.github.odnwks.mimir.standalone.Skill
+import io.github.odnwks.mimir.standalone.TurnPicture
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import io.github.odnwks.mimir.data.ExampleData
 import io.github.odnwks.mimir.data.FakeStation
 import io.github.odnwks.mimir.data.IncognitoTask
@@ -84,5 +102,60 @@ class QReliableTest {
     @Test fun theLineUnderTheBarSaysWhereAndThatNothingIsKept() {
         assertEquals("Qwen 3.6, on your PC · nothing is kept", whisperOnPcLine("Qwen 3.6"))
         assertEquals("On your PC · nothing is kept", whisperOnPcLine(""))
+    }
+
+    // Round 2: the moment a waiting task is accepted (its id changes from this phone's own to the PC's).
+
+    private val phoneId = "t-1"
+    private val realId = "real-1"
+    private val seed = ExampleData.awake().tasks.first { it.id == ExampleData.TASK_ALLOW }.copy(
+        permission = null, question = null, change = null, messages = listOf(TaskMessage("m0", false, "Water the beds")),
+    )
+
+    private class Spy(val fake: FakeStation) : Station by fake {
+        val replies = mutableListOf<Triple<String, String, List<TurnPicture>>>()
+        val kept = mutableListOf<Pair<String?, Int>>()
+        val listened = mutableListOf<Int>()
+        override fun canAttachToTasks() = true
+        override fun replyAsync(taskId: String, text: String, pictures: List<TurnPicture>, files: List<io.github.odnwks.mimir.standalone.TurnFile>, typed: Boolean, done: (Boolean) -> Unit) {
+            replies += Triple(taskId, text, pictures); done(true)
+        }
+        override fun keepRecording(taskId: String?, wav: ByteArray, seconds: Int) { kept += taskId to wav.size }
+        override fun listen(wav: ByteArray, done: (String?, String?) -> Unit) { listened += wav.size; done("and the pots", null) }
+    }
+
+    private fun waitingStation(): Spy {
+        val waiting = seed.copy(id = phoneId, waitingToStart = true, canCancel = true, busy = false)
+        return Spy(FakeStation(ExampleData.awake().copy(tasks = listOf(waiting), needsYou = emptyList())))
+    }
+
+    private fun openWaiting(st: Station) {
+        compose.setContent { MimirTheme(reduceMotion = true) { AppRoot(st, nav) } }
+        compose.waitForIdle(); nav.open(Screen.Task(phoneId)); compose.waitForIdle()
+    }
+
+    /** The PC accepts the task; with [late], its copy of the task has not arrived yet. */
+    private fun accept(st: Spy, late: Boolean = false) {
+        val real = seed.copy(id = realId)
+        st.fake.set { it.copy(tasks = if (late) emptyList() else listOf(real), startedTasks = mapOf(phoneId to realId)) }
+        compose.waitForIdle()
+    }
+
+    private fun send() { compose.onNodeWithContentDescription("Send").performClick(); compose.waitForIdle() }
+
+    @Test fun picturesPickedOnAWaitingTaskStayWhenThePcAcceptsIt() {
+        AttachStore.forget("task-$phoneId"); AttachStore.forget("task-$realId")
+        val st = waitingStation(); openWaiting(st)
+        val picture = TurnPicture("p1", "bed.jpg", ByteArray(3))
+        compose.runOnIdle { AttachStore.of("task-$phoneId").second += picture } // what picking it does
+        compose.onNodeWithContentDescription("Reply to this task").performTextInput("see this")
+        compose.onNodeWithContentDescription("Picture: bed.jpg").assertExists()
+        accept(st)
+        compose.onNodeWithContentDescription("Picture: bed.jpg").assertExists()
+        send()
+        val (to, words, pictures) = st.replies.single()
+        assertEquals(realId, st.state.value.task(to)?.id)
+        assertEquals("see this", words)
+        assertEquals(listOf(picture), pictures)
     }
 }
