@@ -32,12 +32,13 @@ cat > "$T/bin/gh" <<'GH'
 echo "$*" >> "$FAKE_GH/calls"
 state="$(cat "$FAKE_GH/state" 2>/dev/null || echo none)"
 case "$1 $2" in
-"api user") echo tester ;;
-"auth switch") ;;
+"api user") cat "$FAKE_GH/account" 2>/dev/null || echo tester ;;
+"auth switch") echo "$4" > "$FAKE_GH/account" ;;
 "release view")
     case "$state" in draft) echo true ;; published) echo false ;; *) echo "release not found" >&2; exit 1 ;; esac ;;
 "release delete") echo none > "$FAKE_GH/state"; rm -rf "$FAKE_GH/assets" ;;
 "release create")
+    cat "$FAKE_GH/account" > "$FAKE_GH/created-as" 2>/dev/null || true
     mkdir -p "$FAKE_GH/assets"
     prev=""
     for a in "$@"; do
@@ -189,6 +190,7 @@ reset
 ( for _ in $(seq 600); do
       if grep -q "^Try 2: not there yet" "$T/out" 2>/dev/null; then
           [ ! -s "$T/gh/assets/manifest.json" ] || : > "$T/early"
+          cat "$T/gh/account" > "$T/during" 2>/dev/null || echo tester > "$T/during"
           ln -sfn "$repo_dir" "$T/served"; exit 0
       fi
       sleep 0.2
@@ -202,6 +204,10 @@ last="$(sed -n 's/^Try \([0-9]*\): the public source serves.*/\1/p' "$T/out")"
 grep -q "^Try 1: not there yet" "$T/out" || bad "the tries are not in the log"
 [ "$(cat "$T/gh/state")" = published ] || bad "no release after the wait"
 ok "publish waits, says each try, and releases as soon as the source shows the new version"
+[ "$(cat "$T/during")" = tester ] || bad "during the wait the active account was '$(cat "$T/during")', not the everyday one"
+[ "$(cat "$T/gh/created-as")" = ODN-DEV ] || bad "the release was not made as the release account"
+[ "$(cat "$T/gh/account")" = tester ] || bad "publish did not end on the everyday account"
+ok "the release account is not held during the wait; it is back for the release and left afterwards"
 
 ln -sfn "$T/old-source" "$T/served"
 reset
@@ -210,6 +216,7 @@ grep -q "still does not serve Mímir 9.1. No release was made" "$T/out" || bad "
 grep -q "release create" "$T/gh/calls" && bad "never served: a release was created"
 [ "$(cat "$T/gh/state")" = none ] || bad "never served: a release exists"
 [ "$(grep '^auth switch' "$T/gh/calls" | tail -1)" = "auth switch --user tester" ] || bad "never served: didn't switch back"
+[ "$(cat "$T/gh/account")" = tester ] || bad "never served: the release account is still active"
 ok "a source that never shows the new version: a plain message and no release"
 
 reset

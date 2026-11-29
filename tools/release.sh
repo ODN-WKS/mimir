@@ -47,6 +47,16 @@ cleanup() {
     rm -rf "$work"
     if [ -n "$switched" ]; then gh auth switch --user "$back" >/dev/null 2>&1 || true; fi
 }
+# Which GitHub account is active is shared by every session on this PC, so the release
+# account is held only while it is needed.
+use_release_account() {
+    gh auth switch --user ODN-DEV >/dev/null 2>&1 || fail "Could not switch to the release account on GitHub."
+    switched=1
+}
+use_own_account() {
+    gh auth switch --user "$back" >/dev/null 2>&1 || fail "Could not switch back to your GitHub account."
+    switched=""
+}
 trap cleanup EXIT
 rm -rf "$work"; mkdir -m 700 "$work"
 
@@ -222,8 +232,7 @@ say "Staged in $stage:"
 flag=--draft
 [ "$mode" = "--publish" ] && flag=
 back="$(gh api user -q .login 2>/dev/null)" || fail "You are not signed in to GitHub."
-gh auth switch --user ODN-DEV >/dev/null 2>&1 || fail "Could not switch to the release account on GitHub."
-switched=1
+use_release_account
 state="$(gh release view "v$v" --repo "$repo" --json isDraft -q .isDraft 2>/dev/null || true)"
 [ "$state" != false ] || fail "v$v is already published. Bump VERSION for a new release."
 if [ "$state" = true ]; then
@@ -236,6 +245,7 @@ fi
 if [ -z "$flag" ]; then
     tools/release-repo.sh publish "$fp_repo" "${MIMIR_PAGES_REMOTE:-https://github.com/$repo.git}" ||
         fail "The Flatpak source could not be put on GitHub Pages."
+    use_own_account
     wait_url="${MIMIR_WAIT_URL:-$source_url}"
     every="${MIMIR_WAIT_EVERY:-30}"
     until_=$((SECONDS + ${MIMIR_WAIT_FOR:-900}))
@@ -249,6 +259,7 @@ if [ -z "$flag" ]; then
         try=$((try + 1))
     done
     say "Try $try: the public source serves Mímir $v."
+    use_release_account
 fi
 # shellcheck disable=SC2086
 gh release create "v$v" --repo "$repo" $flag --target "$head" --title "Mímir $v" \
