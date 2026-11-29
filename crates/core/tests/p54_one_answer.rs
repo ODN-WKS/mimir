@@ -493,3 +493,36 @@ fn d_every_unanswered_message_goes_online_in_order() {
     assert_eq!(second.len(), 1, "the second message: {sent:?}");
     assert!(first[0] < second[0], "not in order: {sent:?}");
 }
+
+#[test]
+fn e_on_your_pc_until_online_is_back_is_cleared() {
+    let Some(h) = home("e") else { return };
+    h.play("run-1.jsonl", "live.jsonl");
+    let id = h.phone_chat_with(|t| {
+        t.ran_out = Some(mimir_core::proto::RanOut {
+            back_at: 4_102_444_800,
+            claude_model: None,
+            on_free: true,
+        });
+    });
+    let mut st = h.service();
+    until(&mut st, "the phone's chat", |s| {
+        s.tasks.iter().any(|v| v.task.id == id)
+    });
+    assert!(task(&st, &id).ran_out.is_some(), "the state wasn't set");
+    assert_eq!(continue_online(&mut st, &id), id);
+    online_answer(&mut st, &id);
+    let t = task(&st, &id);
+    assert!(
+        t.ran_out.is_none(),
+        "still on the PC's model: {:?}",
+        t.ran_out
+    );
+    assert!(!matches!(t.status, Status::Stopped));
+    assert_eq!(h.run_models().len(), 1, "{:?}", h.run_models());
+    let (kept, _) = mimir_core::store::Store::new(mimir_core::store::Store::default_dir())
+        .unwrap()
+        .load_all();
+    let kept = kept.iter().find(|t| t.id == id).expect("not kept");
+    assert!(kept.ran_out.is_none(), "kept as on the PC's model");
+}

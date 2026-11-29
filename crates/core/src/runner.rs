@@ -1315,6 +1315,8 @@ impl Runner {
         l.task.live.clear();
         l.task.drop_note(BACKGROUND_NOTE);
         l.background = false;
+        // It no longer waits on the PC's model for online to be back.
+        l.task.ran_out = None;
         self.kill_after.retain(|(t, _)| t != id);
         self.resend.retain(|(t, _, _, _)| t != id);
         self.hand_to(id, model, crate::task::WHY_PICKED);
