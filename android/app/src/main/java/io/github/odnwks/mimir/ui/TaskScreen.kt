@@ -517,7 +517,7 @@ fun TaskScreen(taskId: String, state: StationState, station: Station, nav: Navig
                     var sendingReply by remember { mutableStateOf(false) }
                     val canAttach = station.canAttachToTasks()
                     val canOptions = station.canSetReplyOptions()
-                    val skillBox = "task-${task.id}"
+                    val skillBox = "task-$taskId"
                     val skill = skillAt(nav, skillBox)
                     Composer(
                         draft, { draft = it },

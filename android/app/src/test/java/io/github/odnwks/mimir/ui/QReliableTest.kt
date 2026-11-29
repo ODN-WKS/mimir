@@ -158,4 +158,14 @@ class QReliableTest {
         assertEquals("see this", words)
         assertEquals(listOf(picture), pictures)
     }
+
+    @Test fun aSkillPickedOnAWaitingTaskStaysWhenThePcAcceptsIt() {
+        val st = waitingStation(); openWaiting(st)
+        compose.runOnIdle { nav.skillBox = "task-$phoneId"; nav.skill = Skill.People } // what picking it does
+        compose.onNodeWithContentDescription("Reply to this task").performTextInput("the roses")
+        accept(st)
+        compose.onNodeWithContentDescription("Skill: ${Skill.People.title}", substring = true).assertExists()
+        send()
+        assertEquals(Skill.withWords("the roses", Skill.People), st.replies.single().second)
+    }
 }
