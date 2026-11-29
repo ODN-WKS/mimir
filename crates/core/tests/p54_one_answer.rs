@@ -554,3 +554,92 @@ fn f_a_second_tap_does_nothing() {
     assert_eq!(places(&sent, FIRST).len(), 1, "{sent:?}");
     assert_eq!(h.run_models().len(), 1, "{:?}", h.run_models());
 }
+
+/// A fake phone of the owner's, paired with the service and past Hello.
+fn paired(st: &mut Station) -> mimir_link::client::Client {
+    use mimir_link::client::{Client, generate_key};
+    let info = st
+        .call_wait(Call::LinkInfo)
+        .expect("the link isn't running");
+    let pc = info["id"].as_str().unwrap().to_string();
+    let p = Client::new(generate_key(), false).unwrap();
+    for a in info["bound"].as_array().unwrap() {
+        let a: std::net::SocketAddr = a.as_str().unwrap().parse().unwrap();
+        let ip: std::net::IpAddr = if a.is_ipv4() {
+            [127, 0, 0, 1].into()
+        } else {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        };
+        p.add_hint(std::net::SocketAddr::new(ip, a.port()));
+    }
+    let code = st.call_wait(Call::PairCode).unwrap();
+    p.pair_start(code.as_str().unwrap(), "Fake phone")
+        .expect("the code was refused");
+    until(st, "the pairing ask", |s| s.pairing.is_some());
+    let pending = st.pairing.as_ref().unwrap().0;
+    st.call_wait(Call::ConfirmPair {
+        pending,
+        yes: true,
+        person: Some(mimir_core::proto::WHOSE_MINE.into()),
+    })
+    .unwrap();
+    p.pair_finish(Duration::from_secs(10)).expect("not paired");
+    p.connect(&pc).expect("the paired phone couldn't connect");
+    phone_call(
+        &p,
+        Call::Hello {
+            proto: mimir_core::proto::PROTO,
+            app_version: "test".into(),
+            client_name: "Fake phone".into(),
+            env: vec![],
+            features: vec![],
+        },
+    )
+    .expect("Hello refused");
+    p
+}
+
+/// A call from the fake phone and its reply.
+fn phone_call(p: &mimir_link::client::Client, call: Call) -> Result<serde_json::Value, String> {
+    let want = p.call(call).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end {
+        if let Some(m) = p.next_event(Duration::from_millis(50))
+            && let mimir_core::proto::Event::Reply { call_id, result } = m.event
+            && call_id == want
+        {
+            return result;
+        }
+    }
+    panic!("no reply from the PC");
+}
+
+#[test]
+fn g_from_the_phone_a_looser_approval_mode_becomes_ask() {
+    let Some(h) = home("g") else { return };
+    h.play("run-1.jsonl", "live.jsonl");
+    let id = h.phone_chat_with(|t| t.mode = Mode::NoAsk);
+    let mut st = h.service();
+    until(&mut st, "the phone's chat", |s| {
+        s.tasks.iter().any(|v| v.task.id == id)
+    });
+    let p = paired(&mut st);
+    let reply = phone_call(&p, Call::ContinueOnClaude { task: id.clone() })
+        .expect("Answer online instead failed");
+    assert_eq!(reply.as_str(), Some(id.as_str()));
+    online_answer(&mut st, &id);
+    let t = task(&st, &id);
+    assert_eq!(t.mode, Mode::Ask, "the approval mode stayed loose");
+    // The online run asks first.
+    let args = std::fs::read_to_string(h.root.join("claude-args.log")).unwrap_or_default();
+    let last = args
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Vec<String>>(l).ok())
+        .rfind(|a| a.iter().any(|x| x == "-p"))
+        .expect("no online run");
+    let asked = last
+        .windows(2)
+        .find(|w| w[0] == "--permission-mode")
+        .map(|w| w[1].clone());
+    assert_eq!(asked.as_deref(), Some(Mode::Ask.cli()), "{last:?}");
+}

@@ -2436,8 +2436,16 @@ impl Service {
                     if !crate::models::is_free(l.task.model.as_deref()) {
                         return Ok(json!(task));
                     }
-                    self.runner
-                        .answer_here_instead(&task, online, "Answered online from here.");
+                    // Asked from a phone, a looser approval mode becomes Ask,
+                    // as for a new chat carried on from a phone.
+                    let from_phone = self.clients.get(&client).is_some_and(|c| c.phone.is_some());
+                    let mode = crate::long::fresh_mode(from_phone, l.task.mode);
+                    self.runner.answer_here_instead(
+                        &task,
+                        online,
+                        mode,
+                        "Answered online from here.",
+                    );
                     self.touched.insert(task.clone());
                     return Ok(json!(task));
                 }

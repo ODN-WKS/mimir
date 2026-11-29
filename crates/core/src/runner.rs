@@ -1305,10 +1305,12 @@ impl Runner {
     /// moves to `model` and every message not answered yet is asked again
     /// there, in order and once, without a second copy in the conversation.
     /// What the PC's model was still writing ends quietly (the person did
-    /// not stop anything), and the task says `note`.
-    pub fn answer_here_instead(&mut self, id: &str, model: Option<String>, note: &str) {
+    /// not stop anything), and the task says `note`. Its approval mode
+    /// becomes `mode`.
+    pub fn answer_here_instead(&mut self, id: &str, model: Option<String>, mode: Mode, note: &str) {
         let Some(i) = self.index(id) else { return };
         let l = &mut self.tasks[i];
+        l.task.mode = mode;
         while let Some(p) = l.asks.pop_front() {
             p.answer(Answer::Halted);
         }
