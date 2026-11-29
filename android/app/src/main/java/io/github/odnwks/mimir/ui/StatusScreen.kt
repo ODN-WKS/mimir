@@ -113,8 +113,8 @@ fun TitleBar(title: String, button: @Composable () -> Unit) {
 
 /** A small dim capital label over a list ("DOING NOW"). */
 @Composable
-fun CapsLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = Type.Small.copy(letterSpacing = 0.8.sp), color = Palette.TextDim, modifier = modifier.padding(start = 4.dp, top = 6.dp).semantics { heading() })
+fun CapsLabel(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Text(text, style = Type.Small.copy(letterSpacing = 0.8.sp), color = Palette.TextDim, maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = modifier.padding(start = 4.dp, top = 6.dp).semantics { heading() })
 }
 
 /** "Started 6 min ago" from a task's start time (seconds since 1970; 0 when not known). */
@@ -156,6 +156,7 @@ fun StatusScreen(state: StationState, station: io.github.odnwks.mimir.data.Stati
             val on = state.pc.online
             // THIS PC: the three meters, first, as in the PC's own window (the PC sends them).
             state.pcStats?.let { PcMeters(it) }
+            OtherPcMeters(state)
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border16(Palette.Line).padding(vertical = 16.dp, horizontal = 14.dp)
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -246,6 +247,7 @@ object PcMeterWords {
     const val CPU = "Processor"
     const val MEMORY = "PC memory (RAM)"
     const val GRAPHICS = "Graphics"
+    const val UNREACHABLE = "Not reachable"
     fun memory(used: Long, total: Long): String {
         fun gb(b: Long) = Math.round(b / 1_073_741_824.0)
         return "${gb(used)} of ${gb(total)} GB"
@@ -254,10 +256,28 @@ object PcMeterWords {
     fun withTemp(tempC: Int?, rest: String): String = tempC?.let { "$it °C · $rest" } ?: rest
 }
 
-/** The PC's processor, memory and graphics, as three labelled bars (graphics only when the PC reports it). */
+/** One card per other PC, under This PC, only while the main PC is there to report them. */
 @Composable
-fun PcMeters(s: io.github.odnwks.mimir.data.PcStats) {
-    CapsLabel(PcMeterWords.TITLE)
+fun OtherPcMeters(state: StationState) {
+    if (state.pc.online) state.otherPcs.forEach { PcMeters(it.stats, it.name) }
+}
+
+/**
+ * A PC's processor, memory and graphics, as three labelled bars (graphics only when the PC reports it).
+ * [s] is null for a PC that can't be reached: its name and one dim line.
+ */
+@Composable
+fun PcMeters(s: io.github.odnwks.mimir.data.PcStats?, title: String = PcMeterWords.TITLE) {
+    CapsLabel(title, maxLines = 1)
+    if (s == null) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border16(Palette.Line).padding(vertical = 12.dp, horizontal = 14.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "$title, ${PcMeterWords.UNREACHABLE}" },
+        ) {
+            Text(PcMeterWords.UNREACHABLE, style = Type.Label, color = Palette.TextDim)
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Card).border16(Palette.Line).padding(vertical = 12.dp, horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

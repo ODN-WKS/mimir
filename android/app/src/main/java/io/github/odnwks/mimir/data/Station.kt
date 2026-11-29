@@ -306,6 +306,8 @@ data class StationState(
     val paidOn: Boolean? = null,
     /** The PC's processor, memory and graphics load (null: an older PC that doesn't send it). */
     val pcStats: PcStats? = null,
+    /** The other PCs the main PC reports (empty while it isn't reached). */
+    val otherPcs: List<OtherPc> = emptyList(),
     /** The phone has a screen lock (PIN, pattern or fingerprint). Without one, pairing warns once. */
     val screenLock: Boolean = true,
     /** The PC answers chats itself (Stage 1): the one chat (the phone's own chat screen) is used, paired too. */
@@ -756,6 +758,9 @@ data class PcStats(
     /** Threads' worth of work going on now (the processor load times the threads), when the PC says how many it has. */
     val threadsBusy: Int? get() = threads?.let { n -> Math.round(cpuPercent * n / 100.0).toInt().coerceIn(0, n) }
 }
+
+/** Another PC shown under This PC; [stats] null when it can't be reached. */
+data class OtherPc(val name: String, val stats: PcStats?)
 
 data class Usage(val percentText: String, val percent: Int, val resets: String)
 

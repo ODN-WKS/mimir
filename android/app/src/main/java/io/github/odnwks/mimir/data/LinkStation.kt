@@ -1904,6 +1904,9 @@ class LinkStation(
         }
     }
 
+    private fun pcStatsOf(s: io.github.odnwks.mimir.link.LTruthStats): PcStats =
+        PcStats(Math.round(s.cpu).toInt().coerceIn(0, 100), s.memUsed, s.memTotal, s.gpu?.let { g -> Math.round(g).toInt().coerceIn(0, 100) }, s.threads, s.cpuTempC, s.gpuTempC)
+
     private fun build(): StationState {
         val now = System.currentTimeMillis() / 1000
         // Something answered here waits to be sent; it no longer asks.
@@ -1921,7 +1924,8 @@ class LinkStation(
         return base.copy(
             screenLock = secure(),
             paidOn = t?.engine?.paidOn,
-            pcStats = t?.stats?.takeIf { it.memTotal > 0 }?.let { PcStats(Math.round(it.cpu).toInt().coerceIn(0, 100), it.memUsed, it.memTotal, it.gpu?.let { g -> Math.round(g).toInt().coerceIn(0, 100) }, it.threads, it.cpuTempC, it.gpuTempC) },
+            pcStats = t?.stats?.takeIf { it.memTotal > 0 }?.let(::pcStatsOf),
+            otherPcs = if (connected) t?.otherPcs.orEmpty().map { OtherPc(it.name, it.stats?.let(::pcStatsOf)) } else emptyList(),
             pcTalks = data.pcTalks,
             pcFinished = Wire.FINISHED_EVENTS in pcFeatures,
             pcSessions = if (Wire.PC_SESSIONS in pcFeatures && isOwner()) pcSessionList?.map { l ->

@@ -32,6 +32,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
@@ -110,7 +113,15 @@ fun PcSessionsScreen(
             )
         }
         // The PC's processor, memory and graphics, first (0.09 items 6 and 12), while it is there.
-        if (state.pc.online) state.pcStats?.let { Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { PcMeters(it) } }
+        // The other PCs follow. With any, the cards scroll within half the screen, so the list below stays in reach.
+        if (state.pc.online && (state.pcStats != null || state.otherPcs.isNotEmpty())) {
+            val bounded = if (state.otherPcs.isEmpty()) Modifier
+            else Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp / 2).dp).verticalScroll(rememberScrollState())
+            Column(bounded.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.pcStats?.let { PcMeters(it) }
+                OtherPcMeters(state)
+            }
+        }
         // Under the connection line, where it is seen first (not below a long list).
         Row(
             Modifier.fillMaxWidth().background(Palette.Ground).clickable(role = Role.Button) { nav.open(Screen.PcSettings) }.heightIn(min = 52.dp).padding(horizontal = 22.dp),

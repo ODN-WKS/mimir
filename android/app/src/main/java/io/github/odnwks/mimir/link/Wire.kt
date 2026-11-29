@@ -182,11 +182,31 @@ object Wire {
                     asOf = long(u, "as_of"),
                 )
             },
-            stats = o.optJSONObject("stats")?.let { s ->
-                LTruthStats(s.optDouble("cpu"), s.optLong("mem_used"), s.optLong("mem_total"), if (s.isNull("gpu") || !s.has("gpu")) null else s.optDouble("gpu"), s.optInt("threads", 0).takeIf { it > 0 }, s.optInt("cpu_temp_c", 0).takeIf { it > 0 }, s.optInt("gpu_temp_c", 0).takeIf { it > 0 })
-            },
+            stats = o.optJSONObject("stats")?.let(::truthStats),
+            otherPcs = otherPcs(o),
         )
     }
+
+    private fun truthStats(s: JSONObject): LTruthStats =
+        LTruthStats(s.optDouble("cpu"), s.optLong("mem_used"), s.optLong("mem_total"), if (s.isNull("gpu") || !s.has("gpu")) null else s.optDouble("gpu"), s.optInt("threads", 0).takeIf { it > 0 }, s.optInt("cpu_temp_c", 0).takeIf { it > 0 }, s.optInt("gpu_temp_c", 0).takeIf { it > 0 })
+
+    /** The truth's `other_pcs`: at most [OTHER_PCS_MAX] with a name; stats only for one that is online and says its memory. */
+    private fun otherPcs(o: JSONObject): List<LOtherPc> {
+        val list = o.optJSONArray("other_pcs") ?: return emptyList()
+        return (0 until list.length()).asSequence().mapNotNull { i ->
+            val p = list.optJSONObject(i) ?: return@mapNotNull null
+            var name = (p.opt("name") as? String).orEmpty().trim().take(OTHER_PC_NAME_MAX)
+            // The cut never leaves half of a two-part character (an emoji) behind.
+            if (name.lastOrNull()?.isHighSurrogate() == true) name = name.dropLast(1)
+            name = name.trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val stats = if (p.optBoolean("online")) p.optJSONObject("stats")?.let(::truthStats)?.takeIf { it.memTotal > 0 } else null
+            LOtherPc(name, stats)
+        }.take(OTHER_PCS_MAX).toList()
+    }
+
+    private const val OTHER_PCS_MAX = 8
+    private const val OTHER_PC_NAME_MAX = 40
 
     fun sync(since: Long): String = obj("Sync") { put("since", since) }
 
@@ -782,6 +802,9 @@ data class LTruthUsage(val weekly: Pair<Double, Long>?, val fiveHour: Pair<Doubl
 /** The PC's load: percent for the processor and graphics ([gpu] null when the PC can't tell), bytes for memory. */
 data class LTruthStats(val cpu: Double, val memUsed: Long, val memTotal: Long, val gpu: Double?, val threads: Int? = null, val cpuTempC: Int? = null, val gpuTempC: Int? = null)
 
+/** Another PC the main PC reports; [stats] null when it can't be reached. */
+data class LOtherPc(val name: String, val stats: LTruthStats?)
+
 /** One snapshot of everything the owner sees about the PC's work (crates/proto's `Truth`). */
 data class LTruth(
     val runId: String,
@@ -796,6 +819,8 @@ data class LTruth(
     val usage: LTruthUsage?,
     /** The PC's processor, memory and graphics load (absent from an older PC). */
     val stats: LTruthStats? = null,
+    /** The other PCs it watches (absent from an older PC, or when there are none). */
+    val otherPcs: List<LOtherPc> = emptyList(),
 ) {
     /** Whether this snapshot is newer than [old]: a new run of the PC's service, or a higher revision in the same run. */
     fun newerThan(old: LTruth?): Boolean = old == null || runId != old.runId || rev > old.rev
