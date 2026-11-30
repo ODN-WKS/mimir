@@ -7010,21 +7010,33 @@ fn later_info(call: &Call) -> Option<(&'static str, &'static str, Option<String>
             None,
             Some(format!("{} characters", query.chars().count())),
         )),
-        Call::Lookup { url } => Some((
-            "lookup",
-            "fetch",
-            None,
-            Some(
-                url.split('/')
-                    .nth(2)
-                    .unwrap_or("")
-                    .chars()
-                    .take(80)
-                    .collect(),
-            ),
-        )),
+        Call::Lookup { url } => Some(("lookup", "fetch", None, Some(host_name(url)))),
         _ => None,
     }
+}
+
+/// The host name of a web address, for the log: never its sign-in, port, path,
+/// query or `#` part. Empty when the address has no plain host name, as an
+/// address that was refused may hold anything.
+fn host_name(url: &str) -> String {
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return String::new();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let at_host = authority.rsplit('@').next().unwrap_or("");
+    let (host, port) = at_host.split_once(':').unwrap_or((at_host, ""));
+    // A "port" that isn't a number means this was never a host and a port.
+    if !port.chars().all(|c| c.is_ascii_digit())
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return String::new();
+    }
+    host.chars().take(80).collect()
 }
 
 /// The task a call is about, for the log.
