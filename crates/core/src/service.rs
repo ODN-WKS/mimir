@@ -2245,6 +2245,10 @@ impl Service {
                 // What the PC has installed and the owner's choices of free
                 // model are the owner's: anyone else gets none of it.
                 let owner = who == crate::people::OWNER;
+                // The pick named below goes by the models' room.
+                if owner && let Ok(n) = &names {
+                    crate::models::learn_windows(n);
+                }
                 Ok(json!({
                     "free": if owner { json!(free) } else { json!([]) },
                     "free_model": if owner { json!(self.chosen_free(&free).map(|f| f.id)) } else { Value::Null },

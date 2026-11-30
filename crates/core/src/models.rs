@@ -53,8 +53,45 @@ pub fn ollama_url() -> String {
 
 /// The windows the PC's models set for themselves, by Ollama name: what
 /// Ollama's `/api/show` said (`num_ctx`), or `CONTEXT` for a model that sets
-/// none.
+/// none. Also kept in a file, so a program started while Ollama sleeps still
+/// knows them.
 static WINDOWS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+fn windows_file() -> PathBuf {
+    // The crate's own tests never touch the real data folder.
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!(
+            "mimir-test-model-sizes-{}.json",
+            std::process::id()
+        ));
+    }
+    crate::paths::data_dir().join("model-sizes.json")
+}
+
+/// The kept windows. A missing or broken file: nothing known.
+fn kept_windows() -> HashMap<String, u64> {
+    std::fs::read(windows_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Adds one window to the file, keeping what another program wrote there.
+/// A failed write only means it is asked again next time.
+fn write_window(name: &str, window: u64) {
+    let mut all = kept_windows();
+    all.insert(name.to_string(), window);
+    let file = windows_file();
+    let new = file.with_extension(format!("{}.new", std::process::id()));
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_vec(&all)
+        && std::fs::write(&new, text).is_ok()
+    {
+        let _ = std::fs::rename(&new, &file);
+    }
+}
 
 /// `num_ctx` in the parameters Ollama shows for a model.
 fn num_ctx(parameters: &str) -> Option<u64> {
@@ -90,15 +127,19 @@ fn ask_window(name: &str) -> Option<u64> {
 
 /// Keeps a model's window.
 pub fn keep_window(name: &str, window: u64) {
-    if let Ok(mut g) = WINDOWS.lock() {
-        g.get_or_insert_with(HashMap::new)
-            .insert(name.to_string(), window);
+    if let Ok(mut g) = WINDOWS.lock()
+        && g.get_or_insert_with(kept_windows)
+            .insert(name.to_string(), window)
+            != Some(window)
+    {
+        write_window(name, window);
     }
 }
 
 /// A model's window when it is known already (no call).
 pub fn known_window(name: &str) -> Option<u64> {
-    WINDOWS.lock().ok()?.as_ref()?.get(name).copied()
+    let mut g = WINDOWS.lock().ok()?;
+    g.get_or_insert_with(kept_windows).get(name).copied()
 }
 
 /// The window Ollama gives a model: its own `num_ctx` when it sets one, else
@@ -1203,6 +1244,24 @@ mod tests {
         learn_windows_at("http://127.0.0.1:1", &["p59-live-other:128k".to_string()]);
         assert_eq!(known_window("p59-live-other:128k"), None);
         assert_eq!(known_window("p59-live-agent:128k"), Some(131_072));
+    }
+
+    #[test]
+    fn p59_learned_sizes_are_still_known_after_a_restart() {
+        learn_windows_at(&fake_show(), &["p59-kept:128k".to_string()]);
+        keep_window("p59-kept-too:64k", 65_536);
+        // As in a program just started: nothing read yet. Ollama asleep, so
+        // the kept sizes must serve.
+        *WINDOWS.lock().unwrap() = None;
+        assert_eq!(known_window("p59-kept:128k"), Some(131_072));
+        assert_eq!(known_window("p59-kept-too:64k"), Some(65_536));
+        // A broken or missing file: nothing known, no error.
+        std::fs::write(windows_file(), "{ broken").unwrap();
+        *WINDOWS.lock().unwrap() = None;
+        assert_eq!(known_window("p59-kept:128k"), None);
+        std::fs::remove_file(windows_file()).unwrap();
+        *WINDOWS.lock().unwrap() = None;
+        assert_eq!(known_window("p59-kept:128k"), None);
     }
 
     #[test]
