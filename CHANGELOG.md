@@ -2,6 +2,9 @@
 
 Every Mímir version, newest first. Full notes for each are in `docs/release-notes/`.
 
+## 0.18
+Privacy: what you search for and look up never goes into Mímir's log. See `docs/release-notes/0.18.md`.
+
 ## 0.17
 When Mímir on the PC updates itself or restarts, the chats that were working stay yours: they keep taking your messages, Stop and approvals. See `docs/release-notes/0.17.md`.
 
