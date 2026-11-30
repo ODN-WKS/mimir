@@ -2,6 +2,9 @@
 
 Every Mímir version, newest first. Full notes for each are in `docs/release-notes/`.
 
+## 0.16
+This version gets Mímir ready to work without Claude: a task that runs on your PC's own model can now start its helpers, and it uses all the room that model really has. See `docs/release-notes/0.16.md`.
+
 ## 0.15
 This version makes replies on the phone safe while a task is still waiting for the PC: nothing you type, say or pick is lost when the PC takes the task. See `docs/release-notes/0.15.md`.
 
