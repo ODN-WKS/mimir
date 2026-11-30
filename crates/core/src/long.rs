@@ -43,7 +43,13 @@ pub fn notice(t: &Task) -> Option<LongNotice> {
     let window = if t.context_window > 0 {
         t.context_window
     } else if own {
-        crate::models::CONTEXT
+        // The room its model is known to have (no call here), else the
+        // usual one.
+        t.model
+            .as_deref()
+            .and_then(crate::models::ollama_name)
+            .and_then(crate::models::known_window)
+            .unwrap_or(crate::models::CONTEXT)
     } else {
         0
     };

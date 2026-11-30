@@ -1219,9 +1219,9 @@ impl Runner {
             crate::keep_current::record_free_use(name);
         }
         if incognito {
-            env.extend(crate::incognito::env(&t.id));
-        } else if free.is_some() {
-            env.extend(crate::models::launch_env());
+            env.extend(crate::incognito::env(&t.id, free.unwrap_or_default()));
+        } else if let Some(name) = free {
+            env.extend(crate::models::launch_env(name));
         }
         let settings = if incognito {
             crate::incognito::deny_web(&settings)

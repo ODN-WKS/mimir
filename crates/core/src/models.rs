@@ -51,9 +51,91 @@ pub fn ollama_url() -> String {
     std::env::var("MIMIR_OLLAMA").unwrap_or_else(|_| "http://127.0.0.1:11434".into())
 }
 
-/// How Claude Code is started for a free model: its environment.
-pub fn launch_env() -> Vec<(String, String)> {
-    vec![
+/// The windows the PC's models set for themselves, by Ollama name: what
+/// Ollama's `/api/show` said (`num_ctx`), or `CONTEXT` for a model that sets
+/// none.
+static WINDOWS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+/// `num_ctx` in the parameters Ollama shows for a model.
+fn num_ctx(parameters: &str) -> Option<u64> {
+    parameters.lines().find_map(|l| {
+        let mut w = l.split_whitespace();
+        (w.next() == Some("num_ctx")).then(|| w.next()?.parse().ok())?
+    })
+}
+
+/// Asks Ollama for a model's window (1 s at most). None: no answer.
+fn ask_window(name: &str) -> Option<u64> {
+    let body = serde_json::json!({ "model": name }).to_string();
+    let out = std::process::Command::new("curl")
+        .args(["-s", "-m", "1", "-d", &body])
+        .arg(format!("{}/api/show", ollama_url()))
+        .output()
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    // A model Ollama doesn't have answers with an error and no parameters.
+    v.get("error").is_none().then_some(())?;
+    Some(
+        v["parameters"]
+            .as_str()
+            .and_then(num_ctx)
+            .unwrap_or(CONTEXT),
+    )
+}
+
+/// Keeps a model's window.
+pub fn keep_window(name: &str, window: u64) {
+    if let Ok(mut g) = WINDOWS.lock() {
+        g.get_or_insert_with(HashMap::new)
+            .insert(name.to_string(), window);
+    }
+}
+
+/// A model's window when it is known already (no call).
+pub fn known_window(name: &str) -> Option<u64> {
+    WINDOWS.lock().ok()?.as_ref()?.get(name).copied()
+}
+
+/// The window Ollama gives a model: its own `num_ctx` when it sets one, else
+/// `CONTEXT`. Asked once per model and kept; with no answer, `CONTEXT`.
+pub fn window(name: &str) -> u64 {
+    if let Some(w) = known_window(name) {
+        return w;
+    }
+    match ask_window(name) {
+        Some(w) => {
+            keep_window(name, w);
+            w
+        }
+        None => CONTEXT,
+    }
+}
+
+/// Reads the windows of these models again (the look at the list does, off
+/// the service's thread, so a model made again under its name is noticed).
+fn learn_windows(names: &[String]) {
+    for n in names {
+        if let Some(w) = ask_window(n) {
+            keep_window(n, w);
+        }
+    }
+}
+
+/// Where Claude Code compacts for a window: the proven 32,768 as it is; a
+/// larger window leaves the room the 128k model was proven with (100,000 of
+/// 131,072), because Claude Code's own start and the rules are counted late.
+pub fn compact_at(window: u64) -> u64 {
+    if window > CONTEXT {
+        window * 100_000 / 131_072
+    } else {
+        window
+    }
+}
+
+/// How Claude Code is started for a free model (its Ollama name): its
+/// environment.
+pub fn launch_env(name: &str) -> Vec<(String, String)> {
+    let mut e = vec![
         ("ANTHROPIC_BASE_URL".into(), ollama_url()),
         ("ANTHROPIC_AUTH_TOKEN".into(), "ollama".into()),
         ("ANTHROPIC_API_KEY".into(), String::new()),
@@ -62,9 +144,22 @@ pub fn launch_env() -> Vec<(String, String)> {
         // Code: CLAUDE_CODE_MAX_CONTEXT_TOKENS only counts with compacting off).
         (
             "CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(),
-            CONTEXT.to_string(),
+            compact_at(window(name)).to_string(),
         ),
-    ]
+    ];
+    // Helpers (they ask for "sonnet") and Claude Code's own small background
+    // calls go to the same model; without this Ollama answers 404 for a
+    // Claude model it doesn't have and every helper fails.
+    for k in [
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+    ] {
+        e.push((k.into(), name.to_string()));
+    }
+    e
 }
 
 /// Notes from the benchmark runs on this PC (2026-11-18), kept in
@@ -711,12 +806,18 @@ fn seconds_in(note: &str) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
-/// The free model a near-limit task gets: the first one offered that
-/// isn't refusal-removed.
+/// The free model a near-limit task gets, among those that aren't
+/// refusal-removed: the one with the most room when a model is known to
+/// have more than `CONTEXT` (Claude Code's start and the rules take most of
+/// that), else the first one offered.
 pub fn default_free(models: &[FreeModel]) -> Option<&FreeModel> {
-    models
+    let mut fit = models
         .iter()
-        .find(|m| !m.refusals_removed && !m.note.starts_with("Didn't"))
+        .filter(|m| !m.refusals_removed && !m.note.starts_with("Didn't"));
+    let first = fit.next()?;
+    let room = |m: &FreeModel| known_window(&m.name).unwrap_or(0).max(CONTEXT);
+    // The first of the roomiest (a later one must have more to win).
+    Some(fit.fold(first, |best, m| if room(m) > room(best) { m } else { best }))
 }
 
 /// What the window shows (read again at most every 30 s, off its thread).
@@ -745,6 +846,9 @@ fn keep_look(found: Result<Vec<String>, String>) {
     let off = found.is_err();
     OFF.store(off, std::sync::atomic::Ordering::SeqCst);
     let names = installed_or_on_disk(&found);
+    if !off {
+        learn_windows(&names);
+    }
     if let Ok(mut g) = CACHE.lock() {
         let kept = g.take().map(|(_, l)| l).filter(|l| off && !l.is_empty());
         let list = kept.unwrap_or_else(|| catalogue(&names));
@@ -908,6 +1012,81 @@ mod tests {
             Some(0)
         );
         assert_eq!(claude_limit("API Error: 500 internal"), None);
+    }
+
+    #[test]
+    fn p59_helpers_and_small_calls_go_to_the_pcs_model() {
+        keep_window("p59-helpers:1b", CONTEXT);
+        let e = launch_env("p59-helpers:1b");
+        let get = |k: &str| e.iter().find(|(a, _)| a == k).map(|(_, b)| b.as_str());
+        for k in [
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_SMALL_FAST_MODEL",
+            "CLAUDE_CODE_SUBAGENT_MODEL",
+        ] {
+            assert_eq!(get(k), Some("p59-helpers:1b"), "{k}");
+        }
+        assert_eq!(get("ANTHROPIC_AUTH_TOKEN"), Some("ollama"));
+        assert_eq!(get("ANTHROPIC_API_KEY"), Some(""));
+    }
+
+    #[test]
+    fn p59_the_window_follows_the_model() {
+        let shown = "top_p                          0.95\nnum_ctx                        131072\ntemperature                    0.6";
+        assert_eq!(num_ctx(shown), Some(131_072));
+        assert_eq!(num_ctx("temperature 0.6\ntop_k 20"), None);
+        assert_eq!(num_ctx(""), None);
+        // The proven small window stays; larger ones keep the proven share.
+        assert_eq!(compact_at(CONTEXT), 32_768);
+        assert_eq!(compact_at(131_072), 100_000);
+        assert_eq!(compact_at(65_536), 50_000);
+        let at = |name: &str| {
+            launch_env(name)
+                .into_iter()
+                .find(|(k, _)| k == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")
+                .map(|(_, v)| v)
+        };
+        keep_window("p59-big:128k", 131_072);
+        keep_window("p59-small:1b", CONTEXT);
+        assert_eq!(at("p59-big:128k").as_deref(), Some("100000"));
+        assert_eq!(at("p59-small:1b").as_deref(), Some("32768"));
+        assert_eq!(known_window("p59-big:128k"), Some(131_072));
+        assert_eq!(known_window("p59-never-seen:1b"), None);
+    }
+
+    #[test]
+    fn p59_the_roomiest_model_takes_over_when_the_plan_runs_out() {
+        let m = |name: &str, note: &str| FreeModel {
+            id: format!("{FREE}{name}"),
+            name: name.into(),
+            note: note.into(),
+            refusals_removed: refusals_removed(name),
+        };
+        let list = vec![
+            m("p59-tested:35b", "Fixed both test bugs in 30 s"),
+            m("p59-agent:64k", "Not tested on this PC yet"),
+            m("p59-agent:128k", "Not tested on this PC yet"),
+            m("p59-agent-two:128k", "Not tested on this PC yet"),
+            m(
+                "huihui_ai/p59-abliterated:256k",
+                "Not tested on this PC yet",
+            ),
+            m("p59-bad:256k", "Didn't fix the test bugs"),
+        ];
+        // No window known: the first one offered, as before.
+        assert_eq!(default_free(&list).unwrap().name, "p59-tested:35b");
+        keep_window("p59-tested:35b", CONTEXT);
+        keep_window("p59-agent:64k", 65_536);
+        assert_eq!(default_free(&list).unwrap().name, "p59-agent:64k");
+        keep_window("p59-agent:128k", 131_072);
+        keep_window("p59-agent-two:128k", 131_072);
+        // Never a refusal-removed one or one that failed its test, however roomy.
+        keep_window("huihui_ai/p59-abliterated:256k", 262_144);
+        keep_window("p59-bad:256k", 262_144);
+        assert_eq!(default_free(&list).unwrap().name, "p59-agent:128k");
+        assert!(default_free(&list[4..]).is_none());
     }
 
     #[test]

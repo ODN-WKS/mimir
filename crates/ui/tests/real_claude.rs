@@ -446,7 +446,7 @@ fn p8_real_free_model_fixes_job2() {
             "real",
             &sock,
         )),
-        env: mimir_core::models::launch_env(),
+        env: mimir_core::models::launch_env(FREE),
         model: Some(FREE.into()),
         permission_mode: Some("default".into()),
         ..Default::default()
@@ -539,7 +539,7 @@ fn p9_real_incognito_fixes_job2_sealed() {
             "real",
             &sock,
         ))),
-        env: mimir_core::incognito::env(&task),
+        env: mimir_core::incognito::env(&task, FREE),
         model: Some(FREE.into()),
         permission_mode: Some("default".into()),
         wrap: mimir_core::incognito::wrap(&PathBuf::from(env!("CARGO_BIN_EXE_mimir")), &task),

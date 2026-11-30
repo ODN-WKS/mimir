@@ -126,8 +126,9 @@ pub fn wrap(own_program: &Path, task: &str) -> Vec<String> {
 
 /// The environment Claude Code gets: a free model through the forwarder,
 /// settings in RAM, and nothing sent anywhere else.
-pub fn env(task: &str) -> Vec<(String, String)> {
-    let mut e = crate::models::launch_env();
+/// `model`: the free model's Ollama name.
+pub fn env(task: &str, model: &str) -> Vec<(String, String)> {
+    let mut e = crate::models::launch_env(model);
     for (k, v) in e.iter_mut() {
         if k == "ANTHROPIC_BASE_URL" {
             *v = "http://127.0.0.1:11434".into();
@@ -360,7 +361,8 @@ mod tests {
 
     #[test]
     fn env_points_at_the_forwarder_and_ram() {
-        let e = env("t1");
+        crate::models::keep_window("p59-sealed:1b", crate::models::CONTEXT);
+        let e = env("t1", "p59-sealed:1b");
         let get = |k: &str| e.iter().find(|(a, _)| a == k).map(|(_, b)| b.clone());
         assert_eq!(
             get("ANTHROPIC_BASE_URL").as_deref(),
