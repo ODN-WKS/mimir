@@ -7051,6 +7051,55 @@ const WHISPER_NO_SPEAK: &str =
     "A Whisper keeps nothing, so it isn't read aloud (that would leave the sound on your PC).";
 
 #[cfg(test)]
+mod lookup_log_tests {
+    use super::{Call, later_info};
+
+    /// A search or a lookup that fails leaves none of its words in a log line:
+    /// not in what is said about the call, and not in its error. At most the
+    /// host name of an address is written.
+    #[test]
+    fn a_failed_search_or_lookup_logs_none_of_its_words() {
+        const MARK: &str = "zzmarkerword";
+        let mut lines: Vec<String> = vec![];
+
+        // A search with nothing listening.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead = l.local_addr().unwrap().to_string();
+        drop(l);
+        let query = format!("{MARK} symptoms");
+        let why = crate::searx::search(&dead, &query, 3).unwrap_err();
+        lines.push(crate::log::cut(&why));
+        let call = Call::WebSearch { query, max: 3 };
+        lines.push(format!("{:?}", later_info(&call)));
+
+        // Addresses this PC refuses are logged too.
+        for url in [
+            format!("https://en.wikipedia.org?srsearch={MARK}"),
+            format!("https://en.wikipedia.org#{MARK}"),
+            format!("https://{MARK}:pass@en.wikipedia.org/w/api.php"),
+            format!("https://en.wikipedia.org:{MARK}/"),
+            format!("find//{MARK} symptoms"),
+            format!("https://en.wikipedia.org/wiki/{MARK}"),
+            format!("https://en.wikipedia.org/w/api.php?srsearch={MARK} x"),
+        ] {
+            lines.push(crate::lookup::allowed(&url).unwrap_err());
+            let call = Call::Lookup { url };
+            lines.push(format!("{:?}", later_info(&call)));
+        }
+        for line in lines {
+            assert!(!line.contains(MARK), "{line}");
+        }
+
+        // The site's name is still said.
+        let call = Call::Lookup {
+            url: "https://en.wikipedia.org?srsearch=x".into(),
+        };
+        let what = later_info(&call).unwrap().3;
+        assert_eq!(what.as_deref(), Some("en.wikipedia.org"));
+    }
+}
+
+#[cfg(test)]
 mod pc_name_tests {
     /// An end of work never gets an id an earlier one had, even for the same
     /// task with the same number of entries (an undo brings the length back).
