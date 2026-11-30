@@ -484,3 +484,33 @@ fn p60_a_number_that_is_not_that_run_any_more_is_left_alone() {
     let _ = other.kill();
     let _ = other.wait();
 }
+
+#[test]
+fn p60_a_host_that_misses_one_probe_stays_joined() {
+    let env = Env::flatpak("stall");
+    let (key, host, child) = env.left_running();
+    let real = env.real_pid();
+    env.set(&key, "host_pid", NOBODY.into());
+    let mut r = env.runner();
+    assert!(r.tasks[0].running());
+    tick_for(&mut r, Duration::from_millis(1200));
+
+    // A stalled moment: one probe times out, the next one is answered.
+    // SAFETY: a host this check started.
+    unsafe { libc::kill(host, libc::SIGSTOP) };
+    tick_for(&mut r, Duration::from_millis(3500));
+    // SAFETY: as above.
+    unsafe { libc::kill(host, libc::SIGCONT) };
+    tick_for(&mut r, Duration::from_millis(2500));
+
+    assert_eq!(r.tasks[0].task.status, Status::Working);
+    assert!(r.tasks[0].running(), "joined: it has its control line");
+    assert!(!has_note(&r, HOST_LOST));
+    assert!(r.tasks[0].task.host.is_some());
+    assert!(alive(real));
+    let id = r.tasks[0].task.id.clone();
+    r.stop(&id);
+    wait_gone(child, "Claude Code after Stop");
+    until(&mut r, "the run's end is read", |r| !r.tasks[0].running());
+    assert_eq!(r.tasks[0].task.status, Status::Stopped);
+}

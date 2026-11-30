@@ -365,7 +365,11 @@ impl Session {
                                 .is_some_and(|r| r.exit.is_none()) =>
                     {
                         // No run works on with nobody able to steer it.
-                        crate::host::end_orphan(&key);
+                        if crate::host::end_orphan(&key) == crate::host::Orphan::Alive {
+                            // It answers after all: followed on.
+                            watch = Default::default();
+                            continue;
+                        }
                         if let Ok(mut e) = ended.lock() {
                             *e = Some(None);
                         }

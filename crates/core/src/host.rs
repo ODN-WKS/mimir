@@ -182,53 +182,75 @@ pub fn host_alive(key: &str, r: &Record) -> bool {
 /// How often a host that isn't seen by number is asked over its socket.
 const ASK_EVERY: Duration = Duration::from_secs(1);
 
+/// So many questions in a row go unanswered before a followed host counts as
+/// gone: one stalled moment under heavy load ends no run.
+const MISSES: u8 = 3;
+
 /// [`host_alive`] for a run that is followed closely: the socket is asked at
 /// most once a second.
 #[derive(Default)]
-pub(crate) struct Watch(Option<(Instant, bool)>);
+pub(crate) struct Watch(Option<(Instant, u8)>);
 
 impl Watch {
     pub(crate) fn alive(&mut self, key: &str, r: &Record) -> bool {
         if host_seen(r) {
+            self.0 = None;
             return true;
         }
-        match self.0 {
-            Some((at, yes)) if at.elapsed() < ASK_EVERY => yes,
-            _ => {
-                let yes = answers(key);
-                self.0 = Some((Instant::now(), yes));
-                yes
+        let misses = match self.0 {
+            Some((at, misses)) if at.elapsed() < ASK_EVERY => misses,
+            last => {
+                let misses = if answers(key) {
+                    0
+                } else {
+                    last.map_or(0, |(_, m)| m).saturating_add(1)
+                };
+                self.0 = Some((Instant::now(), misses));
+                misses
             }
-        }
+        };
+        misses < MISSES
     }
+}
+
+/// What [`end_orphan`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Orphan {
+    /// The run is over: ended now, or nothing is left at its number.
+    Over,
+    /// The host answers after all: nothing was touched.
+    Alive,
+    /// Nothing could be told: nothing was touched.
+    Unknown,
 }
 
 /// For a host that is gone without saying how its run ended: in a Flatpak
 /// the run on the PC may work on with nobody able to steer it, so it is ended
-/// there, but only when the PC's own number still is that run. True when no
-/// run is left at that number; false when nothing could be told, or the
-/// socket answers after all (then nothing is touched).
-pub fn end_orphan(key: &str) -> bool {
+/// there, but only when the PC's own number still is that run.
+pub fn end_orphan(key: &str) -> Orphan {
+    if answers(key) {
+        return Orphan::Alive;
+    }
     let Some(r) = read_record(key) else {
-        return false;
+        return Orphan::Unknown;
     };
     let Some(real) = r.real_pid.filter(|p| *p > 1) else {
-        return false;
+        return Orphan::Unknown;
     };
-    if r.exit.is_some() || answers(key) {
-        return false;
+    if r.exit.is_some() {
+        return Orphan::Unknown;
     }
     let Some(list) = crate::flatpak::host_processes() else {
-        return false;
+        return Orphan::Unknown;
     };
     match list.iter().find(|(pid, _)| *pid == real as u32) {
-        None => true,
+        None => Orphan::Over,
         Some((_, words)) if is_run(&r.job, words) => {
             log(key, &format!("host gone: ending its run ({real})"));
             crate::flatpak::end_host_group(real, Duration::from_secs(3));
-            true
+            Orphan::Over
         }
-        Some(_) => false,
+        Some(_) => Orphan::Unknown,
     }
 }
 

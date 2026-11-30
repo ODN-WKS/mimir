@@ -78,6 +78,33 @@ pub struct Live {
 }
 
 impl Live {
+    /// A task whose Claude Code ran on in its host, about to be joined.
+    /// `said_busy`: it said it still ran something in the background, which
+    /// stays so until a look finds nothing running, and is never said twice.
+    fn rejoining(task: Task, dirty: bool, said_busy: bool) -> Live {
+        Live {
+            task,
+            session: None,
+            asks: VecDeque::new(),
+            sent: 0,
+            finished: 0,
+            dirty,
+            background: said_busy,
+            baseline: Vec::new(),
+            bg_checked: None,
+            freeze: false,
+            bg_seen: 0,
+            turn_clocked: false,
+            bg_tasks: Default::default(),
+            answered_at: None,
+            bg_noted: said_busy,
+            held_delivery: Vec::new(),
+            turn_end: None,
+            hidden: false,
+            quiet_done: false,
+        }
+    }
+
     /// Takes the run away. What waited for its host to come up never
     /// reached Claude Code, so it stays Sent.
     fn take_run(&mut self) -> Option<Session> {
@@ -388,31 +415,21 @@ impl Runner {
                         let said_busy = t.entries.iter().any(
                             |e| matches!(e, crate::task::Entry::Note(n) if n == BACKGROUND_NOTE),
                         );
-                        tasks.push(Live {
-                            task: t,
-                            session: None,
-                            asks: VecDeque::new(),
-                            sent: 0,
-                            finished: 0,
-                            dirty,
-                            background: said_busy,
-                            baseline: Vec::new(),
-                            bg_checked: None,
-                            freeze: false,
-                            bg_seen: 0,
-                            turn_clocked: false,
-                            bg_tasks: Default::default(),
-                            answered_at: None,
-                            bg_noted: said_busy,
-                            held_delivery: Vec::new(),
-                            turn_end: None,
-                            hidden: false,
-                            quiet_done: false,
-                        });
+                        tasks.push(Live::rejoining(t, dirty, said_busy));
                         continue;
                     }
                     _ => {
-                        if crate::host::end_orphan(&key) {
+                        let found = crate::host::end_orphan(&key);
+                        // It answers after all: a living host, joined below.
+                        if found == crate::host::Orphan::Alive {
+                            attach.push((t.id.clone(), key, offset));
+                            let said_busy = t.entries.iter().any(
+                                |e| matches!(e, crate::task::Entry::Note(n) if n == BACKGROUND_NOTE),
+                            );
+                            tasks.push(Live::rejoining(t, dirty, said_busy));
+                            continue;
+                        }
+                        if found == crate::host::Orphan::Over {
                             over.push(t.id.clone());
                         }
                         t.host = None;
@@ -523,15 +540,25 @@ impl Runner {
         // A host that answers after all is asked once more; one that doesn't
         // has its run ended, so none works on unsteered.
         let mut over = false;
+        let mut living = false;
         if joined.is_err() {
-            if crate::host::answers(key) {
+            let mut again = crate::host::answers(key);
+            if !again {
+                match crate::host::end_orphan(key) {
+                    crate::host::Orphan::Alive => again = true,
+                    found => over = found == crate::host::Orphan::Over,
+                }
+            }
+            if again {
                 let w = self.wake.clone();
                 joined = Session::attach(key, offset, move || w());
-            } else {
-                over = crate::host::end_orphan(key);
+                living = joined.is_err();
             }
         }
         match joined {
+            // A living host that can't be joined now keeps its place: Stop
+            // reaches it, and the next start joins it.
+            Err(_) if living => {}
             Ok(mut s) => {
                 let l = &mut self.tasks[i];
                 if matches!(l.task.status, Status::Working | Status::NeedsYou) {
