@@ -5463,7 +5463,12 @@ impl Service {
 
     fn free_choice(&self) -> Option<crate::models::FreeModel> {
         let list = crate::models::installed()
-            .map(|n| crate::models::catalogue(&n))
+            .map(|n| {
+                // The pick goes by the models' room, so it is learned first
+                // (a few milliseconds a model, like the list call above).
+                crate::models::learn_windows(&n);
+                crate::models::catalogue(&n)
+            })
             .unwrap_or_default();
         self.chosen_free(&list)
     }

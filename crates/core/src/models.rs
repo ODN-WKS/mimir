@@ -64,12 +64,13 @@ fn num_ctx(parameters: &str) -> Option<u64> {
     })
 }
 
-/// Asks Ollama for a model's window (1 s at most). None: no answer.
-fn ask_window(name: &str) -> Option<u64> {
+/// Asks the Ollama at `url` for a model's window (1 s at most). None: no
+/// answer, or a model it doesn't have.
+fn ask_window_at(url: &str, name: &str) -> Option<u64> {
     let body = serde_json::json!({ "model": name }).to_string();
     let out = std::process::Command::new("curl")
         .args(["-s", "-m", "1", "-d", &body])
-        .arg(format!("{}/api/show", ollama_url()))
+        .arg(format!("{url}/api/show"))
         .output()
         .ok()?;
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
@@ -81,6 +82,10 @@ fn ask_window(name: &str) -> Option<u64> {
             .and_then(num_ctx)
             .unwrap_or(CONTEXT),
     )
+}
+
+fn ask_window(name: &str) -> Option<u64> {
+    ask_window_at(&ollama_url(), name)
 }
 
 /// Keeps a model's window.
@@ -111,14 +116,43 @@ pub fn window(name: &str) -> u64 {
     }
 }
 
-/// Reads the windows of these models again (the look at the list does, off
-/// the service's thread, so a model made again under its name is noticed).
-fn learn_windows(names: &[String]) {
+/// When every window was last read again.
+static LEARNED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Learns the windows of these models from the Ollama at `url`: the ones
+/// not known yet, and all of them again when the last full reading is older
+/// than 30 s (so a model made again under its name is noticed). A few
+/// milliseconds per model; it stops at the first call that took its whole
+/// second, so an Ollama that hangs holds the caller for 1 s, not 1 s a model.
+fn learn_windows_at(url: &str, names: &[String]) {
+    let all = LEARNED
+        .lock()
+        .map(|mut g| {
+            let stale = g.is_none_or(|t| t.elapsed() > Duration::from_secs(30));
+            if stale {
+                *g = Some(Instant::now());
+            }
+            stale
+        })
+        .unwrap_or(false);
     for n in names {
-        if let Some(w) = ask_window(n) {
-            keep_window(n, w);
+        if !all && known_window(n).is_some() {
+            continue;
+        }
+        let begun = Instant::now();
+        match ask_window_at(url, n) {
+            Some(w) => keep_window(n, w),
+            None if begun.elapsed() >= Duration::from_millis(900) => break,
+            None => {}
         }
     }
+}
+
+/// Learns the windows of these models (see `learn_windows_at`). Whoever
+/// picks a model by its room calls this first: the look at the list (the
+/// window app) and the service's own pick when the plan runs out.
+pub fn learn_windows(names: &[String]) {
+    learn_windows_at(&ollama_url(), names);
 }
 
 /// Where Claude Code compacts for a window: the proven 32,768 as it is; a
@@ -126,7 +160,8 @@ fn learn_windows(names: &[String]) {
 /// 131,072), because Claude Code's own start and the rules are counted late.
 pub fn compact_at(window: u64) -> u64 {
     if window > CONTEXT {
-        window * 100_000 / 131_072
+        // Never below the small window's own point.
+        (window * 100_000 / 131_072).max(CONTEXT)
     } else {
         window
     }
@@ -1042,6 +1077,7 @@ mod tests {
         assert_eq!(compact_at(CONTEXT), 32_768);
         assert_eq!(compact_at(131_072), 100_000);
         assert_eq!(compact_at(65_536), 50_000);
+        assert_eq!(compact_at(40_000), 32_768);
         let at = |name: &str| {
             launch_env(name)
                 .into_iter()
@@ -1087,6 +1123,86 @@ mod tests {
         keep_window("p59-bad:256k", 262_144);
         assert_eq!(default_free(&list).unwrap().name, "p59-agent:128k");
         assert!(default_free(&list[4..]).is_none());
+    }
+
+    /// A stand-in for Ollama's `/api/show`: 131,072 for a name with "128k",
+    /// an error for one with "missing", no `num_ctx` for the rest.
+    fn fake_show() -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut got = Vec::new();
+                let mut buf = [0u8; 2048];
+                let asked = loop {
+                    let text = String::from_utf8_lossy(&got).to_string();
+                    if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                        let len = head
+                            .lines()
+                            .find_map(|h| {
+                                let (k, v) = h.split_once(':')?;
+                                k.eq_ignore_ascii_case("content-length")
+                                    .then(|| v.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        if body.len() >= len {
+                            break body.to_string();
+                        }
+                    }
+                    match c.read(&mut buf) {
+                        Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                        _ => break String::new(),
+                    }
+                };
+                let answer = if asked.contains("missing") {
+                    r#"{"error":"model not found"}"#
+                } else if asked.contains("128k") {
+                    r#"{"parameters":"top_p 0.95\nnum_ctx                        131072\ntop_k 20"}"#
+                } else {
+                    r#"{"parameters":"temperature 0.6\ntop_k 20"}"#
+                };
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn p59_windows_are_learned_from_ollama_before_the_pick() {
+        let url = fake_show();
+        let names: Vec<String> = [
+            "p59-live-tested:35b",
+            "p59-live-agent:128k",
+            "p59-live-missing:1b",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        learn_windows_at(&url, &names);
+        assert_eq!(known_window("p59-live-agent:128k"), Some(131_072));
+        assert_eq!(known_window("p59-live-tested:35b"), Some(CONTEXT));
+        assert_eq!(known_window("p59-live-missing:1b"), None);
+        let m = |name: &str, note: &str| FreeModel {
+            id: format!("{FREE}{name}"),
+            name: name.into(),
+            note: note.into(),
+            refusals_removed: false,
+        };
+        // What the service's pick does: the list, the windows, then the pick.
+        let list = vec![
+            m("p59-live-tested:35b", "Fixed both test bugs in 30 s"),
+            m("p59-live-agent:128k", "Not tested on this PC yet"),
+        ];
+        assert_eq!(default_free(&list).unwrap().name, "p59-live-agent:128k");
+        // An Ollama that is not there keeps what is known and adds nothing.
+        learn_windows_at("http://127.0.0.1:1", &["p59-live-other:128k".to_string()]);
+        assert_eq!(known_window("p59-live-other:128k"), None);
+        assert_eq!(known_window("p59-live-agent:128k"), Some(131_072));
     }
 
     #[test]
