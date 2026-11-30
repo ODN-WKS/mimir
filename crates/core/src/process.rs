@@ -137,7 +137,6 @@ enum Proc {
         /// None when the host is gone but what it wrote is still to read.
         link: Option<crate::host::Link>,
         key: String,
-        pid: i32,
         exit: std::sync::Arc<std::sync::Mutex<Option<Option<i32>>>>,
         /// The host is still starting: its line arrives here (the wait for
         /// it happens off the caller's thread).
@@ -316,14 +315,13 @@ impl Session {
     ) -> Self {
         let key = key.to_string();
         let own_key = key.clone();
-        let rec = crate::host::read_record(&key);
-        let pid = rec.as_ref().and_then(|r| r.child_pid).unwrap_or(0);
         let exit = std::sync::Arc::new(std::sync::Mutex::new(None));
         let (tx, rx): (Sender<Output>, Receiver<Output>) = channel();
         let ended = exit.clone();
         let stop = cancel.clone();
         thread::spawn(move || {
             let mut at = offset;
+            let mut watch = crate::host::Watch::default();
             loop {
                 // The run moved here: nothing more is read from the host.
                 if stop.load(std::sync::atomic::Ordering::SeqCst) {
@@ -361,8 +359,13 @@ impl Session {
                     Some(r)
                         if r.exit.is_none()
                             && up.load(std::sync::atomic::Ordering::SeqCst)
-                            && !crate::host::host_alive(&r) =>
+                            && !watch.alive(&key, &r)
+                            // It may have written its end and gone meanwhile.
+                            && crate::host::read_record(&key)
+                                .is_some_and(|r| r.exit.is_none()) =>
                     {
+                        // No run works on with nobody able to steer it.
+                        crate::host::end_orphan(&key);
                         if let Ok(mut e) = ended.lock() {
                             *e = Some(None);
                         }
@@ -388,7 +391,6 @@ impl Session {
             proc_: Proc::Hosted {
                 link,
                 key: own_key,
-                pid,
                 exit,
                 connecting: None,
                 queued: vec![],
@@ -628,13 +630,15 @@ impl Session {
         }
     }
 
+    /// The run's process number here; 0 when there is none to use (a host of
+    /// another sandbox has numbers of its own, which mean nothing here).
     pub fn pid(&self) -> u32 {
         match &self.proc_ {
             Proc::Local { child, .. } => child.id(),
-            // A host that was still starting has its child's id by now.
-            Proc::Hosted { pid, key, .. } => crate::host::read_record(key)
+            Proc::Hosted { key, .. } => crate::host::read_record(key)
+                .filter(crate::host::host_seen)
                 .and_then(|r| r.child_pid)
-                .map_or(*pid as u32, |p| p as u32),
+                .map_or(0, |p| p as u32),
         }
     }
 

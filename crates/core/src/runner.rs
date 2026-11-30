@@ -359,6 +359,8 @@ impl Runner {
             .collect();
         let mut tasks = vec![];
         let mut attach = vec![];
+        // Tasks whose lost run is known to be over.
+        let mut over = vec![];
         for mut t in loaded {
             let mut dirty = name_dated(&mut t);
             // A task saved before the person's last message was kept: read
@@ -378,7 +380,7 @@ impl Runner {
             // Claude Code still runs in its host: carried on, not paused.
             if let Some((key, offset)) = t.host.clone() {
                 match crate::host::read_record(&key) {
-                    Some(r) if crate::host::host_alive(&r) || r.exit.is_some() => {
+                    Some(r) if r.exit.is_some() || crate::host::host_alive(&key, &r) => {
                         attach.push((t.id.clone(), key, offset));
                         // It said it still ran something in the background:
                         // that stays so until a look finds nothing running
@@ -410,6 +412,9 @@ impl Runner {
                         continue;
                     }
                     _ => {
+                        if crate::host::end_orphan(&key) {
+                            over.push(t.id.clone());
+                        }
                         t.host = None;
                         dirty = true;
                         if matches!(t.status, Status::Working | Status::NeedsYou) {
@@ -488,12 +493,23 @@ impl Runner {
             next_id: 0,
             api_credits: false,
         };
+        for id in over {
+            r.lost_run_over(&id);
+        }
         crate::host::tidy_old();
         for (id, key, offset) in attach {
             r.attach(&id, &key, offset);
         }
         r.save_dirty();
         Ok(r)
+    }
+
+    /// A run lost across a restart that is over: what it wrote just before
+    /// is Mímir's own, not another app's (which would refuse the owner's next
+    /// message), and the task keeps reading Stopped until they act on it.
+    fn lost_run_over(&mut self, id: &str) {
+        self.own_ended.insert(id.to_string(), crate::needs::now());
+        self.stopped_followed.insert(id.to_string());
     }
 
     /// Carries on following a task whose Claude Code ran on in its host
@@ -503,7 +519,19 @@ impl Runner {
         let _ = self.hook_settings_for(id);
         let w = self.wake.clone();
         let Some(i) = self.index(id) else { return };
-        match Session::attach(key, offset, move || w()) {
+        let mut joined = Session::attach(key, offset, move || w());
+        // A host that answers after all is asked once more; one that doesn't
+        // has its run ended, so none works on unsteered.
+        let mut over = false;
+        if joined.is_err() {
+            if crate::host::answers(key) {
+                let w = self.wake.clone();
+                joined = Session::attach(key, offset, move || w());
+            } else {
+                over = crate::host::end_orphan(key);
+            }
+        }
+        match joined {
             Ok(mut s) => {
                 let l = &mut self.tasks[i];
                 if matches!(l.task.status, Status::Working | Status::NeedsYou) {
@@ -524,6 +552,9 @@ impl Runner {
                     l.task.add_note(HOST_LOST);
                 }
                 l.dirty = true;
+                if over {
+                    self.lost_run_over(id);
+                }
             }
         }
     }

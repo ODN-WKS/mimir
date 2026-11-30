@@ -153,9 +153,117 @@ fn alive(pid: i32) -> bool {
         .is_some_and(|c| c != 'Z' && c != 'X')
 }
 
-/// Whether the host of this record still runs.
-pub fn host_alive(r: &Record) -> bool {
+/// Whether the host's process number is seen here and is still that host.
+/// Only then do the record's `host_pid` and `child_pid` mean anything to this
+/// process: in a Flatpak the host of before an update runs in the old
+/// sandbox, with process numbers of its own.
+pub fn host_seen(r: &Record) -> bool {
     alive(r.host_pid) && started_at(r.host_pid) == r.host_started && r.host_started.is_some()
+}
+
+/// Whether the host's socket answers with its greeting. The runtime folder
+/// is shared by every sandbox, so this reaches a host whose number isn't seen.
+pub fn answers(key: &str) -> bool {
+    let Ok(s) = UnixStream::connect(socket_path(key)) else {
+        return false;
+    };
+    let mut hello = String::new();
+    s.set_read_timeout(Some(Duration::from_secs(2))).is_ok()
+        && BufReader::new(s).read_line(&mut hello).is_ok()
+        && hello.starts_with("mimir-host ")
+}
+
+/// Whether the host of `key` (its record `r`) still runs: its process number
+/// is seen, or its socket answers.
+pub fn host_alive(key: &str, r: &Record) -> bool {
+    host_seen(r) || answers(key)
+}
+
+/// How often a host that isn't seen by number is asked over its socket.
+const ASK_EVERY: Duration = Duration::from_secs(1);
+
+/// [`host_alive`] for a run that is followed closely: the socket is asked at
+/// most once a second.
+#[derive(Default)]
+pub(crate) struct Watch(Option<(Instant, bool)>);
+
+impl Watch {
+    pub(crate) fn alive(&mut self, key: &str, r: &Record) -> bool {
+        if host_seen(r) {
+            return true;
+        }
+        match self.0 {
+            Some((at, yes)) if at.elapsed() < ASK_EVERY => yes,
+            _ => {
+                let yes = answers(key);
+                self.0 = Some((Instant::now(), yes));
+                yes
+            }
+        }
+    }
+}
+
+/// For a host that is gone without saying how its run ended: in a Flatpak
+/// the run on the PC may work on with nobody able to steer it, so it is ended
+/// there, but only when the PC's own number still is that run. True when no
+/// run is left at that number; false when nothing could be told, or the
+/// socket answers after all (then nothing is touched).
+pub fn end_orphan(key: &str) -> bool {
+    let Some(r) = read_record(key) else {
+        return false;
+    };
+    let Some(real) = r.real_pid.filter(|p| *p > 1) else {
+        return false;
+    };
+    if r.exit.is_some() || answers(key) {
+        return false;
+    }
+    let Some(list) = crate::flatpak::host_processes() else {
+        return false;
+    };
+    match list.iter().find(|(pid, _)| *pid == real as u32) {
+        None => true,
+        Some((_, words)) if is_run(&r.job, words) => {
+            log(key, &format!("host gone: ending its run ({real})"));
+            crate::flatpak::end_host_group(real, Duration::from_secs(3));
+            true
+        }
+        Some(_) => false,
+    }
+}
+
+/// Whether the words of a process on the PC are this job's run: its program,
+/// followed by its arguments, which name its conversation or its task. The
+/// arguments are compared up to the first that holds other than plain ASCII
+/// (`ps` may print such a word differently).
+fn is_run(job: &Job, words: &[String]) -> bool {
+    let program = job.program.display().to_string();
+    let name = job
+        .program
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let want: Vec<&str> = job
+        .args
+        .iter()
+        .flat_map(|a| a.split_whitespace())
+        .take_while(|w| w.bytes().all(|b| b.is_ascii_graphic()))
+        .collect();
+    // A new conversation has no id yet: the approvals hook in its settings
+    // names the task.
+    let named = want.contains(&"--resume")
+        || job
+            .env
+            .iter()
+            .find(|(k, _)| k == "MIMIR_TASK_ID")
+            .is_some_and(|(_, id)| !id.is_empty() && want.iter().any(|w| w.contains(id.as_str())));
+    // A script's interpreter comes before the program's own word.
+    named
+        && words.iter().take(4).enumerate().any(|(i, w)| {
+            (*w == program || *w == name)
+                && words.len() > i + want.len()
+                && words[i + 1..=i + want.len()] == want[..]
+        })
 }
 
 /// How hosts are started on this PC: "scope" (systemd-run, the normal
@@ -173,11 +281,25 @@ fn mode() -> String {
 }
 
 /// Ends the run in a host this service is not joined to (Stop): its
-/// process group, if the host still runs.
+/// process group, if the host's number is seen here; otherwise the host is
+/// asked over its socket, and if that doesn't answer either, the run is ended
+/// on the PC.
 pub fn kill_run(key: &str) {
-    if let Some(r) = read_record(key)
-        && host_alive(&r)
-        && let Some(p) = r.child_pid
+    let Some(r) = read_record(key) else { return };
+    if !host_seen(&r) {
+        if r.exit.is_none() {
+            match Link::connect(key) {
+                Ok(mut l) => {
+                    let _ = l.kill();
+                }
+                Err(_) => {
+                    end_orphan(key);
+                }
+            }
+        }
+        return;
+    }
+    if let Some(p) = r.child_pid
         && p > 1
     {
         if let Some(real) = r.real_pid {
@@ -185,8 +307,8 @@ pub fn kill_run(key: &str) {
             // on the PC, then the helper.
             crate::flatpak::end_host_group(real, Duration::from_secs(3));
         }
-        // SAFETY: plain kill(2) on the group of a run whose host is alive
-        // (so the id is still that run's).
+        // SAFETY: plain kill(2) on the group of a run whose host is seen
+        // here (so the id is still that run's).
         unsafe {
             libc::kill(-p, libc::SIGKILL);
             libc::kill(p, libc::SIGKILL);
@@ -430,8 +552,7 @@ pub fn tidy_old() {
             .ok()
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|a| a > day);
-        let gone = read_record(key).is_none_or(|r| !host_alive(&r));
-        if old && gone {
+        if old && !answers(key) && read_record(key).is_none_or(|r| !host_seen(&r)) {
             remove_files(key);
         }
     }
@@ -766,6 +887,36 @@ fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn p60_only_that_very_run_is_taken_for_the_job() {
+        let words = |s: &str| -> Vec<String> { s.split_whitespace().map(str::to_string).collect() };
+        let job = Job {
+            program: "/home/p/.local/bin/claude".into(),
+            args: vec![
+                "-p".into(),
+                "--resume".into(),
+                "abc-1".into(),
+                "--append-system-prompt".into(),
+                "Mímir shows\nit".into(),
+            ],
+            ..Default::default()
+        };
+        let run = "/home/p/.local/bin/claude -p --resume abc-1 --append-system-prompt";
+        assert!(is_run(&job, &words(&format!("{run} M??mir shows it"))));
+        assert!(is_run(&job, &words(&format!("node {run} x"))));
+        // Another conversation, another program, or only its first words.
+        assert!(!is_run(&job, &words(&run.replace("abc-1", "abc-2"))));
+        assert!(!is_run(&job, &words(&run.replace("bin/claude", "bin/vim"))));
+        assert!(!is_run(&job, &words("/home/p/.local/bin/claude -p")));
+        assert!(!is_run(&job, &words("sleep 60")));
+        // Words that name neither a conversation nor a task: not told apart.
+        let bare = Job {
+            args: vec!["-p".into()],
+            ..job.clone()
+        };
+        assert!(!is_run(&bare, &words(run)));
+    }
 
     #[test]
     fn claude_runs_on_the_pc_when_the_host_is_in_a_flatpak() {
